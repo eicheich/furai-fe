@@ -7,7 +7,7 @@ export default function Footer({ onNavigate }) {
     <div className="simple-wrap simple-footer__inner">
       <span className="simple-logo">Furai<span>.</span></span>
       <span>{t('home.footer')}</span>
-      <button onClick={() => onNavigate('landing', 'top')}>{t('home.top')}</button>
+      <a href="#terms">{t("journal.terms")}</a><button onClick={() => onNavigate('landing', 'top')}>{t('home.top')}</button>
     </div>
   </footer>;
 }

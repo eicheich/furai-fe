@@ -35,3 +35,13 @@ test('brief missing frames preserve posture, then mark away', () => {
   assert.equal(detector.processFrame(null, 1000).state, 'aligned');
   assert.equal(detector.processFrame(null, 2600).state, 'out_of_frame');
 });
+
+test('medium notices a small sustained drop, resists jitter and recovers', () => {
+  const d = new CalibratedPostureDetector({ baseline: feature(0.5) });
+  for (let i = 0; i < 40; i++)
+    assert.equal(d.processFrame(feature(i % 2 ? 0.49 : 0.51), i * 100).state, 'aligned');
+  for (let i = 40; i < 60; i++) d.processFrame(feature(0.46), i * 100);
+  assert.equal(d.state, 'slouching');
+  for (let i = 60; i < 80; i++) d.processFrame(feature(0.5), i * 100);
+  assert.equal(d.state, 'aligned');
+});

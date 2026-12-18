@@ -1,6 +1,7 @@
 import '../index.css';
 import '../simple.css';
 import '../workspace.css';
+import '../journal.css';
 
 export const metadata = {
   title: 'Furai — focus and posture companion',

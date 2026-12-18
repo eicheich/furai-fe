@@ -1,28 +1,61 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { changeLanguage } from '../i18n';
+import { Timer, History, UserRound } from 'lucide-react';
 
-export default function Navbar({ user, currentView, onNavigate }) {
+export default function Navbar({ user, currentView, live }) {
   const { t, i18n } = useTranslation();
-  return <header className="simple-nav">
-    <div className="simple-wrap simple-nav__inner">
-      <button className="simple-logo" onClick={() => onNavigate('landing', 'top')} aria-label="Furai, ke beranda">Furai<span>.</span></button>
-      <nav aria-label={t('nav.navigation')}>
-        {currentView === 'landing' && <>
-          <a href="#cara-kerja">{t('nav.how')}</a>
-          <a href="#privasi">{t('nav.privacy')}</a>
-        </>}
-      </nav>
-      <div className="simple-nav__actions">
-        <select className="simple-language" aria-label={t('nav.language')} value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}><option value="en">EN</option><option value="id">ID</option></select>
-        {user ? <>
-          <button className="simple-nav__secondary" onClick={() => onNavigate('profile')}>{t('nav.profile')}</button>
-          <button className="simple-button simple-button--small" onClick={() => onNavigate('study')}>{t('nav.study')}</button>
-        </> : <>
-          <button className="simple-nav__secondary" onClick={() => onNavigate('login')}>{t('nav.login')}</button>
-          <button className="simple-button simple-button--small" onClick={() => onNavigate('register')}>{t('nav.register')}</button>
-        </>}
+  return (
+    <header className="mainbar">
+      <div className="workspace-wrap">
+        <a className="simple-logo" href={user ? '#study' : '#top'}>
+          Furai<span>.</span>
+        </a>
+        <nav aria-label={t('nav.navigation')}>
+          {user
+            ? [
+                ['study', Timer, 'nav.study'],
+                ['history', History, 'journal.history'],
+                ['profile', UserRound, 'nav.profile'],
+              ].map(([key, Icon, label]) => (
+                <a key={key} href={'#' + key} aria-current={key === currentView ? 'page' : undefined}>
+                  <Icon size={18} />
+                  {t(label)}
+                </a>
+              ))
+            : currentView === 'landing' && (
+                <>
+                  <a href="#cara-kerja">{t('nav.how')}</a>
+                  <a href="#privasi">{t('nav.privacy')}</a>
+                </>
+              )}
+        </nav>
+        {live && user && (
+          <a className="live-link" href="#study">
+            {t('journal.live')}
+          </a>
+        )}
+        <select
+          className="simple-language"
+          aria-label={t('nav.language')}
+          value={i18n.language}
+          onChange={(e) => changeLanguage(e.target.value)}
+        >
+          <option value="en">EN</option>
+          <option value="id">ID</option>
+        </select>
+        {user ? (
+          <a className="workspace-profile" href="#profile" aria-label={t('nav.profile')}>
+            {user.name.slice(0, 1).toUpperCase()}
+          </a>
+        ) : (
+          <>
+            <a href="#login">{t('nav.login')}</a>
+            <a className="simple-button simple-button--small simple-button--primary" href="#register">
+              {t('nav.register')}
+            </a>
+          </>
+        )}
       </div>
-    </div>
-  </header>;
+    </header>
+  );
 }

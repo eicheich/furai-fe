@@ -36,7 +36,7 @@ test('break counts down unattended and focus resumes when user returns', () => {
   flow = step(flow, 2600 + BREAK_MS + 2000, true);
   assert.equal(flow.phase, 'focus');
   assert.equal(flow.remainingMs, FOCUS_MS);
-  assert.equal(flow.sprint, 2);
+  assert.equal(flow.sprint, 1);
 });
 
 test('25 minutes of detected focus starts a timed break', () => {
@@ -44,4 +44,19 @@ test('25 minutes of detected focus starts a timed break', () => {
   flow = step(flow, FOCUS_MS, true);
   assert.equal(flow.phase, 'break');
   assert.equal(flow.breakReason, 'completed');
+});
+
+test('away preserves custom focus and resumes immediately, even after break expiry', () => {
+  let f = step(createStudyFlow(0, 60000, 10000), 0);
+  f = step(f, 12000);
+  f = step(step(f, 13000, false), 15000, false);
+  assert.equal(f.remainingMs, 10000);
+  for (const back of [step(f, 16000), step(step(f, 26000, false), 27000)]) {
+    assert.equal(back.phase, 'focus');
+    assert.equal(back.remainingMs, 48000);
+    assert.equal(back.sprint, 1);
+  }
+  const rest = step(step(f, 16000), 64000);
+  assert.equal(step(rest, 65000).phase, 'break');
+  assert.equal(step(rest, 74000).sprint, 2);
 });

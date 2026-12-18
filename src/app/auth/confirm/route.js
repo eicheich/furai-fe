@@ -7,12 +7,12 @@ export async function GET(request) {
   const url = new URL(request.url);
   const tokenHash = url.searchParams.get('token_hash');
   const type = url.searchParams.get('type');
-  if (tokenHash && type === 'email') {
+  if (tokenHash && ['email','recovery'].includes(type)) {
     try {
       const supabase = await createSupabaseServerClient();
-      const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
-      if (!error) return NextResponse.redirect(new URL('/#study', url.origin));
+      const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+      if (!error) return NextResponse.redirect(new URL(type === 'recovery' ? '/#reset' : '/#study', url.origin));
     } catch (error) { console.error('Email confirmation failed', error); }
   }
-  return NextResponse.redirect(new URL('/#login', url.origin));
+  return NextResponse.redirect(new URL(type === 'recovery' ? '/#expired' : '/#login', url.origin));
 }

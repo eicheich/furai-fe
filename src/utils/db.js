@@ -26,6 +26,10 @@ export const saveCalibrationToDb = (values) => request('/api/calibrations', {
   method: 'POST', body: JSON.stringify(values),
 });
 export const saveStudySessionToDb = (values) => request('/api/study-sessions', {
-  method: 'POST', body: JSON.stringify(values),
+  method: 'POST', keepalive: true, body: JSON.stringify(values),
 });
 export const resetUserData = () => request('/api/data', { method: 'DELETE' });
+
+export const historyPage = page => request('/api/study-sessions?page='+page);
+export const saveNote = values => request('/api/study-sessions',{method:'PATCH',body:JSON.stringify(values)});
+export const passwordRequest = values => request('/api/password',{method:values.password?'PATCH':'POST',body:JSON.stringify(values)});

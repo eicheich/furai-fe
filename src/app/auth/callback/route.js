@@ -10,8 +10,8 @@ export async function GET(request) {
     try {
       const supabase = await createSupabaseServerClient();
       const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (!error) return NextResponse.redirect(new URL('/#study', url.origin));
+      if (!error) return NextResponse.redirect(new URL(url.searchParams.get('reset') === '1' ? '/#reset' : '/#study', url.origin));
     } catch (error) { console.error('Auth callback failed', error); }
   }
-  return NextResponse.redirect(new URL('/#login', url.origin));
+  return NextResponse.redirect(new URL(url.searchParams.has('reset') ? '/#expired' : '/#login', url.origin));
 }
