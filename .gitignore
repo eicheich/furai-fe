@@ -25,7 +25,11 @@ dist/
 dist-ssr/
 
 # Local env files
+.env
+.env.*
+!.env.example
 .env*.local
+.next/
 
 # Editor & OS files
 .vscode/*

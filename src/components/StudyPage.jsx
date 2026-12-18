@@ -172,7 +172,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
   /* Posture Health Score */
   const postureScore = totalDetectedSeconds > 0
     ? Math.round((uprightSeconds / totalDetectedSeconds) * 100)
-    : 94;
+    : 0;
 
   /* Pomodoro Countdown Engine */
   useEffect(() => {
@@ -201,7 +201,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
     return () => clearInterval(timer);
   }, [isRunning, timeLeft, postureState]);
 
-  const handleSprintComplete = () => {
+  const handleSprintComplete = (status = 'completed') => {
     if (soundEnabled) playTone('success');
 
     // Simpan rekapan sesi pomodoro ke Neon DB
@@ -211,8 +211,10 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
         mode: pomodoroMode,
         sprintNumber: sprintCount,
         plannedDurationSec: pomodoroMode === 'focus' ? focusLength : breakLength,
-        actualDurationSec: (pomodoroMode === 'focus' ? focusLength : breakLength) - timeLeft,
-        status: 'completed',
+        actualDurationSec: status === 'completed'
+          ? (pomodoroMode === 'focus' ? focusLength : breakLength)
+          : (pomodoroMode === 'focus' ? focusLength : breakLength) - timeLeft,
+        status,
         uprightSeconds,
         slouchSeconds: Math.max(0, totalDetectedSeconds - uprightSeconds),
         uprightScore: postureScore,
@@ -818,7 +820,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                 <button
                   type="button"
                   className="pill pill--ghost"
-                  onClick={handleSprintComplete}
+                  onClick={() => handleSprintComplete('skipped')}
                   title="Lompat ke mode berikutnya"
                 >
                   <span>Skip →</span>

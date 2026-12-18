@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, ArrowRight, Check, Sliders, X, RotateCcw, LogOut, User } from 'lucide-react';
-import { syncUserToDb, saveUserPreferencesToDb, getUserSummaryStatsFromDb } from '../utils/db';
+import { syncUserToDb, saveUserPreferencesToDb, getUserSummaryStatsFromDb, resetUserData } from '../utils/db';
 
 const ARCHETYPES = [
   { id: 'coder', title: 'Code & Debug', jp: '開発' },
@@ -49,22 +49,22 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
   const [potato, setPotato] = useState(pref('furai_pref_potato', 'false') === 'true');
 
   const [dbStats, setDbStats] = useState({
-    streakDays: 3,
-    avgScore: 94,
-    totalSprints: 14,
-    badges: 4,
+    streakDays: 0,
+    avgScore: 0,
+    totalSprints: 0,
+    badges: 0,
   });
 
   // Muat statistik nyata dari Neon DB bila user terhubung
   useEffect(() => {
     if (user?.id) {
-      getUserSummaryStatsFromDb(user.id).then((st) => {
+      getUserSummaryStatsFromDb().then((st) => {
         if (st) {
           setDbStats({
-            streakDays: Math.max(1, Number(st.streak_days) || 1),
-            avgScore: Math.round(Number(st.avg_score)) || 94,
+            streakDays: Number(st.streak_days) || 0,
+            avgScore: Math.round(Number(st.avg_score)) || 0,
             totalSprints: Number(st.total_sprints) || 0,
-            badges: 4,
+            badges: 0,
           });
         }
       }).catch((e) => console.warn('Neon stats load error:', e));
@@ -113,7 +113,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
     setSettingsOpen(true);
   };
 
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault();
     const updated = {
       ...user,
@@ -125,27 +125,29 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
       archetypeJp: arch.jp,
     };
 
-    // Sinkronisasi pembaruan profil ke Neon DB
-    syncUserToDb({
-      email: updated.email,
-      name: updated.name,
-      archetype: updated.archetypeId,
-      archetypeJp: updated.archetypeJp,
-    }).then((dbUser) => {
-      if (dbUser?.id && !updated.id) {
-        updated.id = dbUser.id;
-        localStorage.setItem('furai_user', JSON.stringify(updated));
-      }
-    }).catch((e) => console.warn('Neon sync user profile error:', e));
-
-    localStorage.setItem('furai_user', JSON.stringify(updated));
-    onUpdateUser?.(updated);
+    try {
+      const { user: savedUser } = await syncUserToDb({
+        email: updated.email,
+        name: updated.name,
+        major: updated.major,
+        archetype: updated.archetypeId,
+        archetypeJp: updated.archetypeJp,
+      });
+      onUpdateUser?.(savedUser);
+    } catch (error) {
+      window.alert(error.message);
+      return;
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2200);
   };
 
-  const handleResetData = () => {
-    localStorage.removeItem('furai_sessions');
+  const handleResetData = async () => {
+    try { await resetUserData(); } catch (error) { window.alert(error.message); return; }
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('furai_')) localStorage.removeItem(key);
+    }
+    setDbStats({ streakDays: 0, avgScore: 0, totalSprints: 0, badges: 0 });
     setResetDone(true);
     setTimeout(() => setResetDone(false), 2500);
   };
@@ -230,7 +232,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
 
           <div className="pf-stats">
             <div className="pf-stat">
-              <span className="pf-stat__no">STREAK</span>
+              <span className="pf-stat__no">ACTIVE DAYS</span>
               <span className="pf-stat__val">
                 {dbStats.streakDays}
                 <small>days</small>
@@ -265,8 +267,8 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
       <div className="band band--sky pf-band">
         <section className="section">
           <div className="section-head">
-            <span className="eyebrow">EARNED, NOT BOUGHT</span>
-            <h2 className="display">Badges</h2>
+            <span className="eyebrow">COMING SOON</span>
+            <h2 className="display">Badge goals</h2>
             <p className="section-head__jp">（獲得バッジ）</p>
           </div>
           <div className="pf-badges">
@@ -356,6 +358,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
                       <input
                         type="email"
                         className="pf-input"
+                        readOnly
                         value={form.email}
                         onChange={(e) => setForm({ ...form, email: e.target.value })}
                         required

@@ -7,7 +7,7 @@ import StudyPage from './components/StudyPage';
 import ProfilePage from './components/ProfilePage';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import { syncUserToDb } from './utils/db';
+import { getSessionUser, logoutSession } from './utils/db';
 
 /* ------------------------------------------------------------------ */
 /* Content                                                             */
@@ -230,57 +230,65 @@ export default function App() {
   const [demoOpen, setDemoOpen] = useState(false);
   const [view, setView] = useState(() => {
     const hash = window.location.hash.replace('#', '');
-    const currentUser = JSON.parse(localStorage.getItem('furai_user') || 'null');
     if (hash === 'login' || hash === 'register') return hash;
     if (hash === 'about-page' || hash === 'story') return 'about';
-    if (hash === 'study' || hash === 'session') return currentUser ? 'study' : 'login';
-    if (hash === 'profile' || hash === 'settings') return currentUser ? 'profile' : 'login';
+    if (hash === 'study' || hash === 'session') return 'study';
+    if (hash === 'profile' || hash === 'settings') return 'profile';
     return 'landing';
   });
   const [user, setUser] = useState(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+
+  const clearLocalStudyData = () => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('furai_')) localStorage.removeItem(key);
+    }
+  };
+
+  const adoptUser = (nextUser) => {
+    const previousId = localStorage.getItem('furai_last_user_id');
+    if (previousId !== nextUser?.id) clearLocalStudyData();
+    if (nextUser) localStorage.setItem('furai_last_user_id', nextUser.id);
+    setUser(nextUser);
+  };
 
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('furai_user') || 'null');
-      if (saved && typeof saved === 'object') {
-        setUser(saved);
-        // Sinkronisasi id user dari Neon DB
-        if (saved.email) {
-          syncUserToDb({
-            email: saved.email,
-            name: saved.name || 'Alex Ebi',
-            archetype: saved.archetypeId || 'coder',
-            archetypeJp: saved.archetypeJp || '自習',
-          }).then((dbUser) => {
-            if (dbUser?.id && (!saved.id || saved.id !== dbUser.id)) {
-              const updated = { ...saved, id: dbUser.id };
-              setUser(updated);
-              localStorage.setItem('furai_user', JSON.stringify(updated));
-            }
-          }).catch((e) => console.warn('Neon sync user startup:', e));
-        }
+    let active = true;
+    getSessionUser().then(({ user: sessionUser }) => {
+      if (!active) return;
+      adoptUser(sessionUser);
+      if (!sessionUser && ['study', 'profile'].includes(view)) {
+        setView('login');
+        window.location.hash = 'login';
       }
-    } catch {
-      localStorage.removeItem('furai_user');
-    }
+    }).catch((error) => {
+      console.warn('Session load failed:', error);
+      if (['study', 'profile'].includes(view)) {
+        setView('login');
+        window.location.hash = 'login';
+      }
+    })
+      .finally(() => { if (active) setSessionLoading(false); });
+    return () => { active = false; };
+  }, []);
 
+  useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.replace('#', '');
-      const currentUser = JSON.parse(localStorage.getItem('furai_user') || 'null');
 
       if (hash === 'login' || hash === 'register') {
         setView(hash);
       } else if (hash === 'about-page' || hash === 'story') {
         setView('about');
       } else if (hash === 'study' || hash === 'session') {
-        if (!currentUser) {
+        if (!user) {
           setView('login');
           window.location.hash = 'login';
         } else {
           setView('study');
         }
       } else if (hash === 'profile' || hash === 'settings') {
-        if (!currentUser) {
+        if (!user) {
           setView('login');
           window.location.hash = 'login';
         } else {
@@ -300,7 +308,7 @@ export default function App() {
 
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [user]);
 
   const openDemo = () => {
     if (!user) {
@@ -342,11 +350,14 @@ export default function App() {
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem('furai_user');
+  const logout = async () => {
+    try { await logoutSession(); } catch (error) { window.alert(error.message); return; }
+    clearLocalStudyData();
     setUser(null);
     openPage('landing');
   };
+
+  if (sessionLoading) return null;
 
   return (
     <div id="top" className="app-shell">
@@ -390,8 +401,10 @@ export default function App() {
           initialMode={view}
           onBack={() => openPage('landing')}
           onSuccess={(u) => {
-            setUser(u);
-            openPage('study');
+            adoptUser(u);
+            setView('study');
+            window.location.hash = 'study';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         />
       )}

@@ -14,7 +14,7 @@ import {
   Coffee,
   Code
 } from 'lucide-react';
-import { syncUserToDb } from '../utils/db';
+import { authenticate } from '../utils/db';
 
 const STUDY_ARCHETYPES = [
   {
@@ -66,7 +66,7 @@ export default function AuthPage({ initialMode = 'login', onBack, onSuccess }) {
     setSuccessMsg('');
   }, [initialMode]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -78,8 +78,8 @@ export default function AuthPage({ initialMode = 'login', onBack, onSuccess }) {
       setError('Please provide a valid email address.');
       return;
     }
-    if (formData.password.length < 4) {
-      setError('Password must contain at least 4 characters.');
+    if (formData.password.length < 12) {
+      setError('Password must contain at least 12 characters.');
       return;
     }
 
@@ -93,20 +93,13 @@ export default function AuthPage({ initialMode = 'login', onBack, onSuccess }) {
       archetypeJp: archetype.jp,
     };
 
-    // Sinkronisasi akun ke Neon Database di background
-    syncUserToDb({
-      email: userPayload.email,
-      name: userPayload.name,
-      archetype: userPayload.archetypeId,
-      archetypeJp: userPayload.archetypeJp,
-    }).then((dbUser) => {
-      if (dbUser?.id) {
-        userPayload.id = dbUser.id;
-        localStorage.setItem('furai_user', JSON.stringify(userPayload));
-      }
-    }).catch((e) => console.warn('Neon sync warning:', e));
-
-    localStorage.setItem('furai_user', JSON.stringify(userPayload));
+    let authenticatedUser;
+    try {
+      ({ user: authenticatedUser } = await authenticate(mode, { ...userPayload, password: formData.password }));
+    } catch (error) {
+      setError(error.message);
+      return;
+    }
     setSuccessMsg(
       mode === 'register'
         ? `Welcome to Furai, ${userPayload.name}! Your study profile is ready.`
@@ -114,7 +107,7 @@ export default function AuthPage({ initialMode = 'login', onBack, onSuccess }) {
     );
 
     setTimeout(() => {
-      onSuccess?.(userPayload);
+      onSuccess?.(authenticatedUser);
     }, 800);
   };
 
@@ -295,7 +288,7 @@ export default function AuthPage({ initialMode = 'login', onBack, onSuccess }) {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       className="auth-input"
-                      placeholder="At least 4 characters"
+                    placeholder="At least 12 characters"
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                       required
