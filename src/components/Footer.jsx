@@ -1,11 +1,13 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 
 export default function Footer({ onNavigate }) {
+  const { t } = useTranslation();
   return <footer className="simple-footer">
     <div className="simple-wrap simple-footer__inner">
       <span className="simple-logo">Furai<span>.</span></span>
-      <span>Belajar lebih nyaman, satu sesi setiap kali.</span>
-      <button onClick={() => onNavigate('landing', 'top')}>Kembali ke atas ↑</button>
+      <span>{t('home.footer')}</span>
+      <button onClick={() => onNavigate('landing', 'top')}>{t('home.top')}</button>
     </div>
   </footer>;
 }

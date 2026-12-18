@@ -1,452 +1,66 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, ArrowRight, Check, Sliders, X, RotateCcw, LogOut, User } from 'lucide-react';
-import { syncUserToDb, saveUserPreferencesToDb, getUserSummaryStatsFromDb, resetUserData } from '../utils/db';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, LogOut, RotateCcw, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { changeLanguage } from '../i18n';
+import { getUserSummaryStatsFromDb, resetUserData, saveUserPreferencesToDb, syncUserToDb } from '../utils/db';
 
-const ARCHETYPES = [
-  { id: 'coder', title: 'Code & Debug', jp: '開発' },
-  { id: 'thesis', title: 'Thesis & Paper', jp: '論文' },
-  { id: 'laptop', title: 'Study Sprints', jp: '自習' },
-  { id: 'chill', title: 'Casual Learner', jp: 'マイペース' },
-];
+const read = (key, fallback) => localStorage.getItem(key) ?? fallback;
 
-const pref = (k, d) => localStorage.getItem(k) ?? d;
-
-export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStudy, onBackToHome }) {
-  const [form, setForm] = useState({
-    name: user?.name || 'Alex Ebi',
-    email: user?.email || 'alex.ebi@campus.edu',
-    major: user?.major || 'Computer Science',
-    archetypeId: user?.archetypeId || 'coder',
-  });
-  const [saved, setSaved] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(() => {
-    return window.location.hash === '#settings';
-  });
-  const [modalTab, setModalTab] = useState(() => {
-    return window.location.hash === '#settings' ? 'preferences' : 'profile';
-  });
+export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStudy }) {
+  const { t, i18n } = useTranslation();
+  const [form, setForm] = useState({ name: user?.name || '', major: user?.major || '' });
+  const [stats, setStats] = useState({ streak_days: 0, avg_score: 0, total_sprints: 0 });
+  const [panel, setPanel] = useState(null);
+  const [sound, setSound] = useState(read('furai_pref_sound', 'true') === 'true');
+  const [sensitivity, setSensitivity] = useState(read('furai_pref_sens', 'medium'));
+  const [message, setMessage] = useState('');
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [resetDone, setResetDone] = useState(false);
-
-  const [sound, setSound] = useState(pref('furai_pref_sound', 'true') === 'true');
-  const [sens, setSens] = useState(pref('furai_pref_sens', 'medium'));
-  const [focus, setFocus] = useState(pref('furai_pref_focus', '25'));
-  const [brk, setBrk] = useState(pref('furai_pref_break', '5'));
-  const [potato, setPotato] = useState(pref('furai_pref_potato', 'false') === 'true');
-
-  const [dbStats, setDbStats] = useState({
-    streakDays: 0,
-    avgScore: 0,
-    totalSprints: 0,
-    badges: 0,
-  });
-
-  // Muat statistik nyata dari Supabase bila user terhubung
-  useEffect(() => {
-    if (user?.id) {
-      getUserSummaryStatsFromDb().then((st) => {
-        if (st) {
-          setDbStats({
-            streakDays: Number(st.streak_days) || 0,
-            avgScore: Math.round(Number(st.avg_score)) || 0,
-            totalSprints: Number(st.total_sprints) || 0,
-            badges: 0,
-          });
-        }
-      }).catch((e) => console.warn('Stats load error:', e));
-    }
-  }, [user?.id]);
 
   useEffect(() => {
-    if (user) {
-      setForm({
-        name: user.name || 'Alex Ebi',
-        email: user.email || 'alex.ebi@campus.edu',
-        major: user.major || 'Computer Science',
-        archetypeId: user.archetypeId || 'coder',
-      });
-    }
-  }, [user]);
-
-  const set = (key, val, setter) => {
-    setter(val);
-    localStorage.setItem(key, String(val));
-    if (user?.id) {
-      saveUserPreferencesToDb(user.id, {
-        soundEnabled: key === 'furai_pref_sound' ? val : sound,
-        sensitivity: key === 'furai_pref_sens' ? val : sens,
-        potatoMode: key === 'furai_pref_potato' ? val : potato,
-      }).catch((e) => console.warn('Preferences save error:', e));
-    }
-  };
-
-  const initial = (form.name.trim().charAt(0) || 'U').toUpperCase();
-  const arch = ARCHETYPES.find((a) => a.id === form.archetypeId) || ARCHETYPES[0];
-
-  /* Close modal on ESC key */
+    getUserSummaryStatsFromDb().then((value) => { if (value) setStats(value); }).catch((error) => console.warn('Stats failed:', error));
+  }, []);
+  useEffect(() => { setForm({ name: user?.name || '', major: user?.major || '' }); }, [user]);
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && settingsOpen) {
-        setSettingsOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [settingsOpen]);
+    if (!panel) return;
+    const onKey = (event) => { if (event.key === 'Escape') setPanel(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panel]);
 
-  const openSettingsModal = (tab = 'preferences') => {
-    setModalTab(tab);
-    setSettingsOpen(true);
-  };
-
-  const save = async (e) => {
-    e.preventDefault();
-    const updated = {
-      ...user,
-      name: form.name.trim() || 'Alex Ebi',
-      email: form.email.trim(),
-      major: form.major.trim() || arch.title,
-      archetypeId: arch.id,
-      archetypeTitle: arch.title,
-      archetypeJp: arch.jp,
-    };
-
+  const saveProfile = async (event) => {
+    event.preventDefault();
     try {
-      const { user: savedUser } = await syncUserToDb({
-        email: updated.email,
-        name: updated.name,
-        major: updated.major,
-        archetype: updated.archetypeId,
-        archetypeJp: updated.archetypeJp,
-      });
-      onUpdateUser?.(savedUser);
-    } catch (error) {
-      window.alert(error.message);
-      return;
-    }
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2200);
+      const result = await syncUserToDb({ email: user.email, name: form.name.trim(), major: form.major.trim(), archetype: user.archetypeId || 'coder', archetypeJp: user.archetypeJp || '' });
+      onUpdateUser?.(result.user);
+      setMessage('saved');
+    } catch (error) { setMessage(error.message); }
+  };
+  const savePreference = (kind, value) => {
+    const nextSound = kind === 'sound' ? value : sound;
+    const nextSensitivity = kind === 'sensitivity' ? value : sensitivity;
+    setSound(nextSound);
+    setSensitivity(nextSensitivity);
+    localStorage.setItem('furai_pref_sound', String(nextSound));
+    localStorage.setItem('furai_pref_sens', nextSensitivity);
+    saveUserPreferencesToDb(user.id, { soundEnabled: nextSound, sensitivity: nextSensitivity, potatoMode: read('furai_pref_potato', 'false') === 'true' }).catch((error) => setMessage(error.message));
+  };
+  const clearData = async () => {
+    try {
+      await resetUserData();
+      ['furai_posture_baseline', 'furai_baseline_calibrated'].forEach((key) => localStorage.removeItem(key));
+      setStats({ streak_days: 0, avg_score: 0, total_sprints: 0 });
+      setMessage('resetDone');
+    } catch (error) { setMessage(error.message); }
   };
 
-  const handleResetData = async () => {
-    try { await resetUserData(); } catch (error) { window.alert(error.message); return; }
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('furai_')) localStorage.removeItem(key);
-    }
-    setDbStats({ streakDays: 0, avgScore: 0, totalSprints: 0, badges: 0 });
-    setResetDone(true);
-    setTimeout(() => setResetDone(false), 2500);
-  };
-
-  const Seg = ({ value, options, onChange }) => (
-    <div className="pf-seg">
-      {options.map(([v, label]) => (
-        <button
-          type="button"
-          key={v}
-          className={value === v ? 'is-on' : ''}
-          onClick={() => onChange(v)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-
-  return (
-    <div className="pf">
-      {/* Hero — cobalt frame + white stage */}
-      <section className="pf-hero">
-        <header className="pf-bar">
-          <button type="button" className="pf-bar__back" onClick={onBackToStudy || onBackToHome}>
-            <ArrowLeft size={15} /> Study space
-          </button>
-
-          <a
-            href="#top"
-            className="logo"
-            onClick={(e) => {
-              e.preventDefault();
-              onBackToHome?.();
-            }}
-          >
-            Furai <span className="logo__jp">フライ</span>
-          </a>
-
-        </header>
-
-        <div className="pf-stage">
-          <div className="pf-stage__id">
-            <div className="pf-initial">{initial}</div>
-            <div>
-              <p className="jp-label">PROFIL</p>
-              <h1 className="pf-name">{form.name}</h1>
-              <p className="pf-meta">
-                <span className="pf-tag">{arch.jp}</span>
-                {form.major} — {form.email}
-              </p>
-
-              <div className="pf-stage__actions">
-                <button
-                  type="button"
-                  className="pill pill--dark pf-stage__btn"
-                  onClick={() => openSettingsModal('profile')}
-                >
-                  <User size={13} /> Edit profil
-                </button>
-                <button
-                  type="button"
-                  className="pill pill--light pf-stage__btn"
-                  onClick={() => openSettingsModal('preferences')}
-                >
-                  <Sliders size={13} /> Pengaturan
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="pf-stats">
-            <div className="pf-stat">
-              <span className="pf-stat__no">HARI AKTIF</span>
-              <span className="pf-stat__val">
-                {dbStats.streakDays}
-                <small>hari</small>
-              </span>
-            </div>
-            <div className="pf-stat">
-              <span className="pf-stat__no">RATA-RATA POSTUR</span>
-              <span className="pf-stat__val">
-                {dbStats.avgScore}
-                <small>%</small>
-              </span>
-            </div>
-            <div className="pf-stat">
-              <span className="pf-stat__no">SESI FOKUS</span>
-              <span className="pf-stat__val">
-                {dbStats.totalSprints}
-                <small>selesai</small>
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* POPUP MODAL: SETTINGS & EDIT PROFILE                     */}
-      {/* ======================================================== */}
-      {settingsOpen && (
-        <div
-          className="pf-modal-backdrop"
-          onClick={() => setSettingsOpen(false)}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div
-            className="pf-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="pf-modal__head">
-              <div>
-                <p className="jp-label">
-                  {modalTab === 'profile' ? '（プロフィール編集）' : '（環境設定メニュー）'}
-                </p>
-                <h2 className="display" style={{ fontSize: '24px' }}>
-                  {modalTab === 'profile' ? 'EDIT PROFILE' : 'SETTINGS'}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="pf-modal__close"
-                onClick={() => setSettingsOpen(false)}
-                aria-label="Close settings"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Modal Tab Switcher */}
-            <div className="pf-modal__tabs">
-              <button
-                type="button"
-                className={`pf-modal__tab ${modalTab === 'profile' ? 'is-active' : ''}`}
-                onClick={() => setModalTab('profile')}
-              >
-                <User size={14} /> Profile （プロフ）
-              </button>
-              <button
-                type="button"
-                className={`pf-modal__tab ${modalTab === 'preferences' ? 'is-active' : ''}`}
-                onClick={() => setModalTab('preferences')}
-              >
-                <Sliders size={14} /> Preferences （設定）
-              </button>
-            </div>
-
-            {/* Modal Content */}
-            <div className="pf-modal__body">
-              {modalTab === 'profile' ? (
-                /* TAB 1: Edit Profile Form */
-                <form className="pf-modal__profile-form" onSubmit={save}>
-                  <div className="pf-rows">
-                    <label className="pf-row">
-                      <span className="pf-row__label">Name</span>
-                      <input
-                        className="pf-input"
-                        value={form.name}
-                        onChange={(e) => setForm({ ...form, name: e.target.value })}
-                        required
-                        placeholder="Your full name"
-                      />
-                    </label>
-                    <label className="pf-row">
-                      <span className="pf-row__label">Email</span>
-                      <input
-                        type="email"
-                        className="pf-input"
-                        readOnly
-                        value={form.email}
-                        onChange={(e) => setForm({ ...form, email: e.target.value })}
-                        required
-                        placeholder="you@campus.edu"
-                      />
-                    </label>
-                    <label className="pf-row">
-                      <span className="pf-row__label">Studying</span>
-                      <input
-                        className="pf-input"
-                        value={form.major}
-                        onChange={(e) => setForm({ ...form, major: e.target.value })}
-                        placeholder="e.g. Computer Science"
-                      />
-                    </label>
-                    <div className="pf-row">
-                      <span className="pf-row__label">Style</span>
-                      <Seg
-                        value={form.archetypeId}
-                        options={ARCHETYPES.map((a) => [a.id, a.jp])}
-                        onChange={(v) => setForm({ ...form, archetypeId: v })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pf-modal__action-row">
-                    <button type="submit" className="pill pill--dark pf-modal-save">
-                      {saved ? (
-                        <>
-                          <Check size={15} /> Changes saved!
-                        </>
-                      ) : (
-                        <>
-                          Save changes <ArrowRight size={15} />
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                /* TAB 2: App Preferences & Telemetry */
-                <>
-                  <div className="pf-rows">
-                    <div className="pf-row">
-                      <span className="pf-row__label">Sound nudge</span>
-                      <Seg
-                        value={sound}
-                        options={[[true, 'On'], [false, 'Off']]}
-                        onChange={(v) => set('furai_pref_sound', v, setSound)}
-                      />
-                    </div>
-                    <div className="pf-row">
-                      <span className="pf-row__label">Sensitivity</span>
-                      <Seg
-                        value={sens}
-                        options={[['low', 'Low'], ['medium', 'Mid'], ['high', 'High']]}
-                        onChange={(v) => set('furai_pref_sens', v, setSens)}
-                      />
-                    </div>
-                    <div className="pf-row">
-                      <span className="pf-row__label">Focus sprint</span>
-                      <Seg
-                        value={focus}
-                        options={[['25', '25 min'], ['50', '50 min']]}
-                        onChange={(v) => set('furai_pref_focus', v, setFocus)}
-                      />
-                    </div>
-                    <div className="pf-row">
-                      <span className="pf-row__label">Stretch break</span>
-                      <Seg
-                        value={brk}
-                        options={[['5', '5 min'], ['10', '10 min']]}
-                        onChange={(v) => set('furai_pref_break', v, setBrk)}
-                      />
-                    </div>
-                    <div className="pf-row">
-                      <span className="pf-row__label">
-                        Potato mode <small>15 fps</small>
-                      </span>
-                      <Seg
-                        value={potato}
-                        options={[[true, 'On'], [false, 'Off']]}
-                        onChange={(v) => set('furai_pref_potato', v, setPotato)}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Data Reset (SRS FR-24) */}
-                  <div className="pf-modal__subrow">
-                    <div className="pf-modal__subrow-info">
-                      <strong>Reset session telemetry</strong>
-                      <p>Clear temporary sprint logs and history.</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="pf-btn-sub"
-                      onClick={handleResetData}
-                    >
-                      <RotateCcw size={13} />
-                      <span>{resetDone ? 'Reset done!' : 'Reset data'}</span>
-                    </button>
-                  </div>
-
-                  {/* Logout Area */}
-                  <div className="pf-modal__logout">
-                    {confirmLogout ? (
-                      <div className="pf-logout-confirm">
-                        <span>Leaving this workstation?</span>
-                        <button
-                          type="button"
-                          className="pill-coral"
-                          onClick={() => {
-                            setSettingsOpen(false);
-                            onLogout?.();
-                          }}
-                        >
-                          <LogOut size={14} /> yes, log out
-                        </button>
-                        <button
-                          type="button"
-                          className="pf-link"
-                          onClick={() => setConfirmLogout(false)}
-                        >
-                          stay
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="pf-link"
-                        onClick={() => setConfirmLogout(true)}
-                      >
-                        Log out of Furai （ログアウト） →
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  return <div className="profile-page">
+    <header className="workspace-bar"><div className="workspace-wrap workspace-bar__inner"><button className="workspace-back" onClick={onBackToStudy}><ArrowLeft size={17} /> {t('profile.back')}</button><strong className="workspace-brand">Furai<span>.</span></strong><select className="simple-language" aria-label={t('profile.language')} value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}><option value="en">EN</option><option value="id">ID</option></select></div></header>
+    <main className="workspace-wrap profile-main"><span className="simple-eyebrow">{t('profile.heading').toUpperCase()}</span><div className="profile-card"><div className="profile-identity"><span className="profile-avatar">{(user?.name || 'U').trim().charAt(0).toUpperCase()}</span><div><h1>{user?.name || t('profile.heading')}</h1><p>{user?.email}</p>{user?.major && <p>{user.major}</p>}</div></div><div className="profile-actions"><button className="workspace-start" onClick={() => { setPanel('edit'); setMessage(''); }}>{t('profile.edit')}</button><button className="workspace-secondary" onClick={() => { setPanel('settings'); setMessage(''); }}>{t('profile.settings')}</button></div></div>
+      <div className="profile-stats"><div><span>{t('profile.days')}</span><strong>{Number(stats.streak_days) || 0}</strong></div><div><span>{t('profile.average')}</span><strong>{Math.round(Number(stats.avg_score) || 0)}%</strong></div><div><span>{t('profile.sessions')}</span><strong>{Number(stats.total_sprints) || 0}</strong></div></div>
+    </main>
+    {panel && <div className="profile-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setPanel(null); }}><div className="profile-dialog" role="dialog" aria-modal="true" aria-label={t(panel === 'edit' ? 'profile.edit' : 'profile.settings')}><div className="profile-dialog__head"><h2>{t(panel === 'edit' ? 'profile.edit' : 'profile.settings')}</h2><button onClick={() => setPanel(null)} aria-label={t('profile.close')}><X size={20} /></button></div>
+      {panel === 'edit' ? <form onSubmit={saveProfile} className="profile-form"><label>{t('profile.name')}<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label><label>{t('profile.email')}<input value={user.email} readOnly /></label><label>{t('profile.studying')}<input value={form.major} onChange={(event) => setForm({ ...form, major: event.target.value })} /></label><button className="workspace-start" type="submit">{t('profile.save')}</button></form> : <div className="profile-settings"><label>{t('profile.language')}<select value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}><option value="en">English</option><option value="id">Indonesia</option></select></label><label>{t('profile.sound')}<select value={String(sound)} onChange={(event) => savePreference('sound', event.target.value === 'true')}><option value="true">{t('profile.on')}</option><option value="false">{t('profile.off')}</option></select></label><label>{t('profile.sensitivity')}<select value={sensitivity} onChange={(event) => savePreference('sensitivity', event.target.value)}><option value="low">{t('profile.low')}</option><option value="medium">{t('profile.medium')}</option><option value="high">{t('profile.high')}</option></select></label><div className="profile-danger"><div><strong>{t('profile.reset')}</strong><p>{t('profile.resetHelp')}</p></div><button onClick={clearData}><RotateCcw size={16} /> {t('profile.reset')}</button></div><div className="profile-danger"><strong>{t('profile.logout')}</strong>{confirmLogout ? <div><button onClick={onLogout}><LogOut size={16} /> {t('profile.confirm')}</button><button onClick={() => setConfirmLogout(false)}>{t('profile.cancel')}</button></div> : <button onClick={() => setConfirmLogout(true)}>{t('profile.logout')}</button>}</div></div>}
+      {message && <p className="profile-message" role="status">{message === 'saved' || message === 'resetDone' ? <Check size={16} /> : null}{message === 'saved' || message === 'resetDone' ? t(`profile.${message}`) : message}</p>}
+    </div></div>}
+  </div>;
 }

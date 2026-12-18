@@ -1,1003 +1,265 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  Play,
-  Pause,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-  Camera,
-  CameraOff,
-  Sparkles,
-  Check,
-  ArrowLeft,
-  X,
-  ShieldCheck,
-  Zap,
-  Info
-} from 'lucide-react';
-import {
-  extractPostureFeatures,
-  CalibratedPostureDetector,
-  ensureMediaPipeLoaded,
-} from '../utils/postureEngine';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Camera, CameraOff, ShieldCheck, Volume2, VolumeX, RotateCcw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { changeLanguage } from '../i18n';
+import { CalibratedPostureDetector, ensureMediaPipeLoaded, extractPostureFeatures } from '../utils/postureEngine';
+import { advanceStudyFlow, createStudyFlow, formatClock } from '../utils/studyFlow';
 import { saveCalibrationToDb, saveStudySessionToDb } from '../utils/db';
 
-/* ------------------------------------------------------------------ */
-/* Web Audio API Synthesizer (Gentle sound cues)                      */
-/* ------------------------------------------------------------------ */
-function playTone(type = 'chime') {
+function cue() {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.frequency.value = 640;
+    gain.gain.setValueAtTime(0.07, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.22);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.23);
+    oscillator.onended = () => context.close();
+  } catch { /* Browsers may block sound without interaction. */ }
+}
 
-    const now = ctx.currentTime;
-    if (type === 'nudge') {
-      // Soft gentle two-tone reminder
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(440, now);
-      osc.frequency.exponentialRampToValueAtTime(329.63, now + 0.28);
-      gain.gain.setValueAtTime(0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-      osc.start(now);
-      osc.stop(now + 0.32);
-    } else if (type === 'success') {
-      // Pleasant upward chime
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(523.25, now);
-      osc.frequency.setValueAtTime(783.99, now + 0.12);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-      osc.start(now);
-      osc.stop(now + 0.48);
-    } else {
-      // Timer chime
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(659.25, now);
-      gain.gain.setValueAtTime(0.15, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-      osc.start(now);
-      osc.stop(now + 0.62);
-    }
-  } catch {
-    // Audio context may require user gesture
-  }
+function storedBaseline() {
+  try {
+    const value = JSON.parse(localStorage.getItem('furai_posture_baseline') || 'null');
+    return Number.isFinite(value?.headHeight) && value.headHeight > 0 && Number.isFinite(value?.shoulderWidth) ? value : null;
+  } catch { return null; }
 }
 
 export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
-  /* Initial Calibration Onboarding State */
-  const [showCalibModal, setShowCalibModal] = useState(() => {
-    return !localStorage.getItem('furai_baseline_calibrated');
-  });
-
-  /* Pomodoro State */
-  const [pomodoroMode, setPomodoroMode] = useState('focus'); // 'focus' | 'break'
-  const focusLength = 25 * 60;
-  const breakLength = 5 * 60;
-  const [timeLeft, setTimeLeft] = useState(25 * 60);
-  const [isRunning, setIsRunning] = useState(false);
-  const [sprintCount, setSprintCount] = useState(1);
-
-  /* Posture & Camera State */
-  const [cameraActive, setCameraActive] = useState(false);
-  const [postureState, setPostureState] = useState('aligned'); // 'aligned' | 'slouching' | 'out_of_frame'
-  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('furai_pref_sound') !== 'false');
-
-  /* Telemetry & Stats */
-  const [uprightSeconds, setUprightSeconds] = useState(0);
-  const [totalDetectedSeconds, setTotalDetectedSeconds] = useState(0);
-  const [slouchAlertCount, setSlouchAlertCount] = useState(0);
-  const [showNudgeToast, setShowNudgeToast] = useState(false);
-  const [nudgeMessage, setNudgeMessage] = useState('');
-
-  /* 5-Second Calibration State */
-  const [calibProgress, setCalibProgress] = useState(0);
-  const [isCalibratingLive, setIsCalibratingLive] = useState(false);
-  const [calibSuccessNotice, setCalibSuccessNotice] = useState(false);
-  const [baselineCalibrated, setBaselineCalibrated] = useState(() => {
-    return localStorage.getItem('furai_baseline_calibrated') === 'true';
-  });
-
+  const { t, i18n } = useTranslation();
   const videoRef = useRef(null);
-  const modalVideoRef = useRef(null);
   const streamRef = useRef(null);
-
-  /* Calibrated Posture Engine Ref */
-  const detectorRef = useRef(new CalibratedPostureDetector({ sensitivity: 'medium' }));
   const poseRef = useRef(null);
-  const animFrameRef = useRef(null);
-  const isProcessingRef = useRef(false);
-  const lastNudgeRef = useRef(0);
+  const frameRef = useRef(null);
+  const detectorRef = useRef(null);
+  const postureRef = useRef('out_of_frame');
+  const cameraRef = useRef(false);
+  const statsRef = useRef({ uprightMs: 0, detectedMs: 0, alerts: 0 });
+  const flowRef = useRef(createStudyFlow());
+  const soundRef = useRef(localStorage.getItem('furai_pref_sound') !== 'false');
+  const [cameraState, setCameraState] = useState('off');
+  const [posture, setPosture] = useState('out_of_frame');
+  const [calibrating, setCalibrating] = useState(false);
+  const [calibrationProgress, setCalibrationProgress] = useState(0);
+  const [calibrated, setCalibrated] = useState(Boolean(storedBaseline()));
+  const [notice, setNotice] = useState('');
+  const [flow, setFlow] = useState(flowRef.current);
+  const [stats, setStats] = useState(statsRef.current);
+  const [sound, setSound] = useState(soundRef.current);
 
-  const [liveCoords, setLiveCoords] = useState(null);
-  const [liveStatusText, setLiveStatusText] = useState('Kamera nonaktif');
+  const saveFocus = (snapshot, reason) => {
+    if (!user?.id || snapshot.focusElapsedMs < 1000) return;
+    const actual = Math.min(1500, Math.floor(snapshot.focusElapsedMs / 1000));
+    const upright = Math.min(actual, Math.floor(statsRef.current.uprightMs / 1000));
+    const detected = Math.min(actual, Math.floor(statsRef.current.detectedMs / 1000));
+    saveStudySessionToDb({
+      mode: 'focus', status: reason === 'completed' ? 'completed' : 'skipped',
+      sprintNumber: snapshot.sprint, plannedDurationSec: 1500, actualDurationSec: actual,
+      uprightSeconds: upright, slouchSeconds: Math.max(0, detected - upright),
+      slouchAlertCount: statsRef.current.alerts,
+    }).catch((error) => console.warn('Session save failed:', error));
+    statsRef.current = { uprightMs: 0, detectedMs: 0, alerts: 0 };
+    setStats(statsRef.current);
+  };
 
-  // Pastikan stream terpasang ke videoRef saat cameraActive berubah
   useEffect(() => {
-    if (cameraActive && streamRef.current && videoRef.current) {
-      if (videoRef.current.srcObject !== streamRef.current) {
-        videoRef.current.srcObject = streamRef.current;
+    const timer = setInterval(() => {
+      const previous = flowRef.current;
+      const now = Date.now();
+      const present = !document.hidden && (postureRef.current === 'aligned' || postureRef.current === 'slouching');
+      const next = advanceStudyFlow(previous, { now, present, ready: cameraRef.current && !detectorRef.current?.calibrating });
+      if (previous.phase === 'focus' && next.phase === 'break') {
+        saveFocus(next, next.breakReason);
+        if (soundRef.current) cue();
       }
-      videoRef.current.play().catch((err) => {
-        console.warn('Play error in cameraActive effect:', err);
-      });
-    }
-  }, [cameraActive]);
-
-  // Pasang stream ke modalVideoRef bila modal kalibrasi aktif
-  useEffect(() => {
-    if (showCalibModal && cameraActive && streamRef.current && modalVideoRef.current) {
-      if (modalVideoRef.current.srcObject !== streamRef.current) {
-        modalVideoRef.current.srcObject = streamRef.current;
+      if (previous.phase === 'waiting' && next.phase === 'focus' && soundRef.current) cue();
+      if (previous.phase === 'focus' && next.phase === 'focus' && present) {
+        const elapsed = Math.max(0, next.focusElapsedMs - previous.focusElapsedMs);
+        statsRef.current.detectedMs += elapsed;
+        if (postureRef.current === 'aligned') statsRef.current.uprightMs += elapsed;
+        setStats({ ...statsRef.current });
       }
-      modalVideoRef.current.play().catch(() => {});
-    }
-  }, [showCalibModal, cameraActive]);
-
-  // Sinkronisasi sensitivitas dari pengaturan user
-  useEffect(() => {
-    const s = localStorage.getItem('furai_pref_sens') || 'medium';
-    detectorRef.current.setSensitivity(s);
-  }, []);
-
-  // Shortcut keyboard: Tekan 'c' untuk kalibrasi ulang cepat
-  useEffect(() => {
-    const handleKey = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      if (e.key === 'c' || e.key === 'C') {
-        openCalibrationFlow();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [cameraActive]);
-
-  // Cleanup kamera & requestAnimationFrame saat unmount
-  useEffect(() => {
-    return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      if (poseRef.current) {
-        try { poseRef.current.close(); } catch (e) {}
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-    };
-  }, []);
-
-  /* Posture Health Score */
-  const postureScore = totalDetectedSeconds > 0
-    ? Math.round((uprightSeconds / totalDetectedSeconds) * 100)
-    : 0;
-
-  /* Pomodoro Countdown Engine */
-  useEffect(() => {
-    let timer = null;
-    if (isRunning && timeLeft > 0) {
-      timer = setInterval(() => {
-        // Otomatis jeda jika pengguna tidak berada di depan kamera
-        if (postureState === 'out_of_frame') return;
-
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            handleSprintComplete();
-            return 0;
-          }
-          return prev - 1;
-        });
-
-        // Catat metrik postur saat timer berjalan
-        setTotalDetectedSeconds((t) => t + 1);
-        if (postureState === 'aligned') {
-          setUprightSeconds((u) => u + 1);
-        }
-      }, 1000);
-    }
+      flowRef.current = next;
+      setFlow(next);
+    }, 250);
     return () => clearInterval(timer);
-  }, [isRunning, timeLeft, postureState]);
-
-  const handleSprintComplete = (status = 'completed') => {
-    if (soundEnabled) playTone('success');
-
-    // Simpan rekapan sesi pomodoro ke Supabase
-    if (user?.id) {
-      saveStudySessionToDb({
-        userId: user.id,
-        mode: pomodoroMode,
-        sprintNumber: sprintCount,
-        plannedDurationSec: pomodoroMode === 'focus' ? focusLength : breakLength,
-        actualDurationSec: status === 'completed'
-          ? (pomodoroMode === 'focus' ? focusLength : breakLength)
-          : (pomodoroMode === 'focus' ? focusLength : breakLength) - timeLeft,
-        status,
-        uprightSeconds,
-        slouchSeconds: Math.max(0, totalDetectedSeconds - uprightSeconds),
-        uprightScore: postureScore,
-        slouchAlertCount,
-      }).catch((e) => console.warn('Session save error:', e));
-    }
-
-    if (pomodoroMode === 'focus') {
-      setPomodoroMode('break');
-      setTimeLeft(breakLength);
-      setIsRunning(false);
-    } else {
-      setPomodoroMode('focus');
-      setTimeLeft(focusLength);
-      setSprintCount((c) => c + 1);
-      setIsRunning(false);
-    }
-  };
-
-  /* Inisialisasi MediaPipe Pose di background tanpa memblokir video */
-  const initMediaPipe = async () => {
-    try {
-      await ensureMediaPipeLoaded();
-      if (!window.Pose) return;
-
-      if (!poseRef.current) {
-        const pose = new window.Pose({
-          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
-        });
-
-        pose.setOptions({
-          modelComplexity: 1,
-          smoothLandmarks: true,
-          minDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-
-        pose.onResults((results) => {
-          if (!results || !videoRef.current) return;
-          const v = videoRef.current;
-          const w = v.videoWidth || 640;
-          const h = v.videoHeight || 480;
-
-          let features = null;
-          if (results.poseLandmarks) {
-            features = extractPostureFeatures(results.poseLandmarks, w, h);
-          }
-
-          const res = detectorRef.current.processFrame(features);
-          setLiveStatusText(res.statusText);
-
-          if (res.state === 'calibrating') {
-            setIsCalibratingLive(true);
-            setCalibProgress(res.progress || 0);
-          } else if (res.state === 'calibrated' || res.justFinishedCalibration) {
-            setIsCalibratingLive(false);
-            setCalibProgress(100);
-            setBaselineCalibrated(true);
-            setCalibSuccessNotice(true);
-            localStorage.setItem('furai_baseline_calibrated', 'true');
-            if (soundEnabled) playTone('success');
-
-            // Simpan baseline kalibrasi ke Supabase
-            if (user?.id && res.baseline) {
-              saveCalibrationToDb({
-                userId: user.id,
-                ratio: res.baseline.jarak_kepala_bahu,
-                widthRel: res.baseline.lebar_bahu_rel,
-                tilt: res.baseline.miring_bahu || 0,
-              }).catch((e) => console.warn('Calibration save error:', e));
-            }
-
-            // Tutup modal otomatis setelah 1.5 detik
-            setTimeout(() => {
-              setShowCalibModal(false);
-              setCalibSuccessNotice(false);
-            }, 1500);
-          }
-
-          if (res.state === 'aligned' || res.state === 'calibrated') {
-            setPostureState('aligned');
-            setShowNudgeToast(false);
-          } else if (res.state === 'slouching') {
-            setPostureState('slouching');
-            if (res.alertActive) {
-              const now = Date.now();
-              if (now - lastNudgeRef.current > 8000) {
-                lastNudgeRef.current = now;
-                setSlouchAlertCount((c) => c + 1);
-                setNudgeMessage('Luruskan punggung! Posisi kepala/bahu terdeteksi bungkuk.');
-                setShowNudgeToast(true);
-                if (soundEnabled) playTone('nudge');
-              }
-            }
-          } else if (res.state === 'out_of_frame') {
-            setPostureState('out_of_frame');
-          }
-
-          if (res.coords) {
-            setLiveCoords(res.coords);
-          }
-        });
-
-        poseRef.current = pose;
-      }
-
-      // Loop pengiriman frame ke pose analyzer
-      if (!animFrameRef.current) {
-        let lastFrameTime = 0;
-        const targetInterval = 1000 / 30;
-
-        const processLoop = async (timestamp) => {
-          const v = videoRef.current;
-          if (!streamRef.current || !v || !poseRef.current) return;
-
-          if (timestamp - lastFrameTime >= targetInterval) {
-            if (v.readyState >= 2 && !isProcessingRef.current) {
-              isProcessingRef.current = true;
-              try {
-                await poseRef.current.send({ image: v });
-              } catch (err) {
-                // frame drop aman
-              }
-              isProcessingRef.current = false;
-              lastFrameTime = timestamp;
-            }
-          }
-          animFrameRef.current = requestAnimationFrame(processLoop);
-        };
-
-        animFrameRef.current = requestAnimationFrame(processLoop);
-      }
-    } catch (err) {
-      console.warn('MediaPipe init error:', err);
-    }
-  };
-
-  /* Aktifkan Webcam & Langsung Tampilkan Muka Pengguna */
-  const startCamera = async () => {
-    try {
-      setLiveStatusText('Menghubungkan webcam...');
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          facingMode: 'user',
-        },
-        audio: false,
-      });
-
-      streamRef.current = stream;
-
-      // Pasang langsung ke elemen video utama
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        try {
-          await videoRef.current.play();
-        } catch (e) {
-          console.warn('Video play error on start:', e);
-        }
-      }
-
-      // Pasang juga ke elemen video modal bila terbuka
-      if (modalVideoRef.current) {
-        modalVideoRef.current.srcObject = stream;
-        try {
-          await modalVideoRef.current.play();
-        } catch (e) {}
-      }
-
-      setCameraActive(true);
-      setLiveStatusText('Kamera aktif · Mendeteksi postur...');
-
-      // Inisialisasi MediaPipe setelah video siap
-      initMediaPipe();
-    } catch (err) {
-      console.error('Camera access error:', err);
-      setCameraActive(false);
-      setLiveStatusText('Akses kamera tidak diizinkan / kamera tidak ditemukan');
-    }
-  };
+  }, [user?.id]);
 
   const stopCamera = () => {
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
-    }
-    if (poseRef.current) {
-      try { poseRef.current.close(); } catch (e) {}
-      poseRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+    cameraRef.current = false;
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
+    if (poseRef.current) { try { poseRef.current.close(); } catch {} }
+    poseRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    if (flowRef.current.phase === 'focus') saveFocus(flowRef.current, 'away');
+    flowRef.current = createStudyFlow();
+    setFlow(flowRef.current);
+    postureRef.current = 'out_of_frame';
+    setPosture('out_of_frame');
+    setCalibrating(false);
+    setCameraState('off');
+  };
+
+  useEffect(() => () => {
+    if (flowRef.current.phase === 'focus') saveFocus(flowRef.current, 'away');
+    cameraRef.current = false;
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    if (poseRef.current) { try { poseRef.current.close(); } catch {} }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  const startCamera = async () => {
+    if (cameraRef.current || cameraState === 'loading') return;
+    setCameraState('loading');
+    setNotice('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+      streamRef.current = stream;
+      const loaded = await ensureMediaPipeLoaded();
+      if (!loaded) { stream.getTracks().forEach((track) => track.stop()); streamRef.current = null; setCameraState('model-error'); return; }
+      const video = videoRef.current;
+      video.srcObject = stream;
+      await video.play();
+      const baseline = storedBaseline();
+      const detector = new CalibratedPostureDetector({ baseline, sensitivity: localStorage.getItem('furai_pref_sens') || 'medium' });
+      detectorRef.current = detector;
+      if (!baseline) { detector.startCalibration(); setCalibrating(true); }
+      const pose = new window.Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}` });
+      pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.65, minTrackingConfidence: 0.65 });
+      pose.onResults((results) => {
+        if (!cameraRef.current) return;
+        const features = extractPostureFeatures(results.poseLandmarks, video.videoWidth, video.videoHeight);
+        const result = detector.processFrame(features);
+        if (result.state !== postureRef.current) { postureRef.current = result.state; setPosture(result.state); }
+        if (result.state === 'calibrating') {
+          setCalibrationProgress(result.progress);
+          if (result.retryCalibration) setNotice('calibrationRetry');
+        }
+        if (result.justFinishedCalibration) {
+          localStorage.setItem('furai_posture_baseline', JSON.stringify(result.baseline));
+          setCalibrated(true);
+          setCalibrating(false);
+          setNotice('calibrationDone');
+          saveCalibrationToDb({ ratio: result.baseline.headHeight, widthRel: result.baseline.shoulderWidth, tilt: features.tilt }).catch((error) => console.warn('Calibration save failed:', error));
+          if (soundRef.current) cue();
+        }
+        if (result.alertActive && flowRef.current.phase === 'focus') {
+          statsRef.current.alerts += 1;
+          setStats({ ...statsRef.current });
+          setNotice('nudge');
+          if (soundRef.current) cue();
+        }
+      });
+      poseRef.current = pose;
+      cameraRef.current = true;
+      setCameraState('on');
+      let lastFrame = 0;
+      let busy = false;
+      let failedFrames = 0;
+      const loop = async (now) => {
+        if (!cameraRef.current) return;
+        if (!busy && video.readyState >= 2 && now - lastFrame >= 100) {
+          busy = true;
+          lastFrame = now;
+          try { await pose.send({ image: video }); failedFrames = 0; }
+          catch (error) {
+            failedFrames += 1;
+            if (failedFrames >= 3) {
+              console.warn('Pose detection unavailable:', error);
+              stopCamera();
+              setCameraState('model-error');
+              return;
+            }
+          }
+          busy = false;
+        }
+        frameRef.current = requestAnimationFrame(loop);
+      };
+      frameRef.current = requestAnimationFrame(loop);
+      stream.getVideoTracks()[0]?.addEventListener('ended', stopCamera, { once: true });
+    } catch (error) {
+      console.warn('Camera failed:', error);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
+      setCameraState('camera-error');
     }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    if (modalVideoRef.current) {
-      modalVideoRef.current.srcObject = null;
-    }
-    setCameraActive(false);
-    setLiveCoords(null);
-    setLiveStatusText('Kamera nonaktif');
   };
 
-  /* Memulai Kalibrasi 5 Detik */
-  const run5SecondCalibration = async () => {
-    setCalibSuccessNotice(false);
-    if (!cameraActive) {
-      await startCamera();
-    }
-    // Mulai perekaman baseline
+  const recalibrate = () => {
+    if (!cameraRef.current || !detectorRef.current) return;
     detectorRef.current.startCalibration();
-    setIsCalibratingLive(true);
-    setCalibProgress(0);
+    postureRef.current = 'out_of_frame';
+    setPosture('out_of_frame');
+    setCalibrating(true);
+    setCalibrationProgress(0);
+    setNotice('');
   };
 
-  const openCalibrationFlow = () => {
-    setShowCalibModal(true);
-    setCalibSuccessNotice(false);
-    if (cameraActive) {
-      run5SecondCalibration();
-    }
+  const toggleSound = () => {
+    const next = !soundRef.current;
+    soundRef.current = next;
+    setSound(next);
+    localStorage.setItem('furai_pref_sound', String(next));
   };
 
-  const formatTime = (secs) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
+  const phase = flow.phase === 'ready' ? 'focus' : flow.phase === 'waiting' ? 'break' : flow.phase;
+  const score = stats.detectedMs ? Math.round(stats.uprightMs / stats.detectedMs * 100) : 0;
+  const status = cameraState === 'camera-error' ? t('study.cameraError')
+    : cameraState === 'model-error' ? t('study.modelError')
+    : cameraState === 'loading' ? t('study.loading')
+    : cameraState === 'off' ? t('study.ready')
+    : calibrating ? t('study.calibrationHelp')
+    : flow.phase === 'ready' ? t('study.moveIntoFrame')
+    : flow.phase === 'waiting' ? t('study.waiting')
+    : flow.phase === 'break' ? t(flow.breakReason === 'away' ? 'study.breakAway' : 'study.breakDone')
+    : flow.absentSince ? t('study.absentPending') : t('study.focusStatus');
 
-  return (
-    <div className="study-space">
-      {/* ---------------------------------------------------- */}
-      {/* Top App Bar (Clean & Focused, No Tab Clutter)        */}
-      {/* ---------------------------------------------------- */}
-      <header className="study-topbar">
-        <div className="study-topbar__inner">
-          <div className="study-topbar__left">
-            <button
-              type="button"
-              className="study-back-btn"
-              onClick={onBackToHome}
-              title="Kembali ke Beranda"
-            >
-              <ArrowLeft size={16} />
-              <span className="study-back-btn__label">Back to Home</span>
-              <span className="study-back-btn__jp">（ホーム）</span>
-            </button>
-
-            <div className="study-brand">
-              <span className="study-brand__logo">Furai</span>
-              <span className="study-brand__jp">Ruang belajar</span>
-            </div>
+  return <div className="workspace">
+    <header className="workspace-bar"><div className="workspace-wrap workspace-bar__inner">
+      <button className="workspace-back" onClick={() => { stopCamera(); onBackToHome(); }} title={t('study.leaveHome')}><ArrowLeft size={17} /> {t('study.back')}</button>
+      <strong className="workspace-brand">Furai<span>.</span></strong>
+      <div className="workspace-bar__actions">
+        <select className="simple-language" aria-label={t('nav.language')} value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}><option value="en">EN</option><option value="id">ID</option></select>
+        <button className="workspace-profile" onClick={() => { stopCamera(); onOpenProfile(); }} aria-label={t('study.leaveProfile')} title={t('study.leaveProfile')}>{(user?.name || 'U').trim().charAt(0).toUpperCase()}</button>
+      </div>
+    </div></header>
+    <main className="workspace-wrap workspace-main">
+      <div className="workspace-heading"><div><span className="simple-eyebrow">{t('study.title').toUpperCase()}</span><h1>{t('study.posture')}</h1></div><span className={`workspace-phase workspace-phase--${phase}`}>{t(`study.${phase}`)}</span></div>
+      <div className="workspace-grid">
+        <section className="workspace-camera" aria-label={t('study.posture')}>
+          <div className="workspace-camera__stage">
+            <video ref={videoRef} autoPlay playsInline muted className="workspace-video" hidden={cameraState !== 'on'} />
+            {cameraState !== 'on' && <div className="workspace-camera__empty"><CameraOff size={40} /><p>{t('study.cameraOff')}</p><button className="workspace-start" onClick={startCamera} disabled={cameraState === 'loading'}><Camera size={18} /> {t('study.startCamera')}</button></div>}
+            <span className={`workspace-posture workspace-posture--${posture}`}>{cameraState !== 'on' ? t('study.cameraOff') : t(`study.${posture === 'out_of_frame' ? 'away' : posture}`)}</span>
           </div>
-
-          <div className="study-topbar__actions">
-            {/* Quick Calibration Action */}
-            <button
-              type="button"
-              className={`study-calib-pill ${baselineCalibrated ? 'is-calibrated' : ''}`}
-              onClick={openCalibrationFlow}
-              title="Kalibrasi posisi duduk tegak (5 detik)"
-            >
-              <Sparkles size={14} />
-              <span className="study-calib-text-full">
-                {baselineCalibrated ? 'Kalibrasi ulang' : 'Kalibrasi'}
-              </span>
-              <span className="study-calib-text-short">
-                {baselineCalibrated ? 'Terkalibrasi' : 'Kalibrasi'}
-              </span>
-              <span className="study-calib-key">C</span>
-            </button>
-
-            {/* User Profile Pill */}
-            <button
-              type="button"
-              className="study-user-chip"
-              onClick={onOpenProfile}
-              title="Buka Profil & Pengaturan"
-            >
-              <span className="study-user-chip__jp">{user?.archetypeJp || '自習'}</span>
-              <span className="study-user-chip__avatar">
-                {(user?.name ? user.name.trim().charAt(0) : 'U').toUpperCase()}
-              </span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* ---------------------------------------------------- */}
-      {/* Slouch Warning Toast                                */}
-      {/* ---------------------------------------------------- */}
-      {showNudgeToast && (
-        <div className="nudge-toast" role="alert">
-          <div className="nudge-toast__inner">
-            <div className="nudge-toast__icon">
-              <span>猫背</span>
-            </div>
-            <div className="nudge-toast__text">
-              <strong>Tegakkan Badan</strong>
-              <p>{nudgeMessage}</p>
-            </div>
-            <button
-              type="button"
-              className="nudge-toast__dismiss"
-              onClick={() => setShowNudgeToast(false)}
-            >
-              Siap, duduk tegak!
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ---------------------------------------------------- */}
-      {/* Main Workspace (2-Column Focus Layout)              */}
-      {/* ---------------------------------------------------- */}
-      <main className="study-container">
-        <div className="study-grid">
-          {/* LEFT COLUMN: Posture Radar Viewfinder Stage */}
-          <div className="study-col study-col--left">
-            <div className="card-staz card-staz--viewfinder">
-              <div className="card-staz__head">
-                <div>
-                  <h2 className="display" style={{ fontSize: '24px', margin: 0 }}>
-                    Kamera & postur
-                  </h2>
-                </div>
-
-                <div className="viewfinder-controls">
-                  <button
-                    type="button"
-                    className={`vf-icon-btn ${soundEnabled ? 'is-active' : ''}`}
-                    onClick={() => setSoundEnabled(!soundEnabled)}
-                    title={soundEnabled ? 'Suara notifikasi aktif' : 'Suara dimatikan'}
-                  >
-                    {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`vf-icon-btn ${cameraActive ? 'is-active' : ''}`}
-                    onClick={cameraActive ? stopCamera : startCamera}
-                    title={cameraActive ? 'Matikan Kamera' : 'Nyalakan Kamera'}
-                  >
-                    {cameraActive ? <Camera size={16} /> : <CameraOff size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Viewfinder Canvas Stage */}
-              <div className="vf-stage">
-                {/* Elemen Video Selalu di DOM agar stream langsung terikat */}
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="vf-video"
-                  style={{ display: cameraActive ? 'block' : 'none' }}
-                />
-
-                {!cameraActive && (
-                  /* Fallback Illustration saat kamera belum dinyalakan */
-                  <div className="vf-simulated">
-                    <img
-                      src="/assets/shrimp-chair.svg"
-                      alt="Ilustrasi postur"
-                      className={`vf-shrimp ${postureState === 'slouching' ? 'is-slouching' : 'is-upright'}`}
-                    />
-                    <div className="vf-camera-off-msg">
-                      <p>Kamera belum dinyalakan</p>
-                      <button
-                        type="button"
-                        className="pill pill--dark pill--sm"
-                        onClick={startCamera}
-                        style={{ marginTop: '8px' }}
-                      >
-                        <Camera size={14} />
-                        <span>Nyalakan Kamera</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Viewfinder Corner Brackets */}
-                <div className="vf-bracket vf-bracket--tl" />
-                <div className="vf-bracket vf-bracket--tr" />
-                <div className="vf-bracket vf-bracket--bl" />
-                <div className="vf-bracket vf-bracket--br" />
-
-                {/* Pose Landmark HUD Overlay */}
-                <svg className="vf-hud" viewBox="0 0 400 300" fill="none">
-                  {cameraActive && liveCoords && videoRef.current ? (
-                    (() => {
-                      const vw = videoRef.current.videoWidth || 640;
-                      const vh = videoRef.current.videoHeight || 480;
-                      const sx = (x) => (x / vw) * 400;
-                      const sy = (y) => (y / vh) * 300;
-
-                      const earX = sx(liveCoords.earMid.x);
-                      const earY = sy(liveCoords.earMid.y);
-                      const shX = sx(liveCoords.shoulderMid.x);
-                      const shY = sy(liveCoords.shoulderMid.y);
-                      const shLeftX = sx(liveCoords.shoulderLeft.x);
-                      const shLeftY = sy(liveCoords.shoulderLeft.y);
-                      const shRightX = sx(liveCoords.shoulderRight.x);
-                      const shRightY = sy(liveCoords.shoulderRight.y);
-                      const hipEstY = Math.min(285, shY + liveCoords.lebarBahu * 0.75 * (300 / vh));
-                      const isAligned = postureState === 'aligned';
-
-                      return (
-                        <g>
-                          {/* Shoulder line */}
-                          <line
-                            x1={shLeftX}
-                            y1={shLeftY}
-                            x2={shRightX}
-                            y2={shRightY}
-                            stroke={isAligned ? 'var(--mint)' : 'var(--shrimp)'}
-                            strokeWidth="3.5"
-                            strokeLinecap="round"
-                          />
-                          {/* Cervical spine vector */}
-                          <line
-                            x1={earX}
-                            y1={earY}
-                            x2={shX}
-                            y2={shY}
-                            stroke={isAligned ? 'var(--mint)' : 'var(--shrimp)'}
-                            strokeWidth="4"
-                            strokeDasharray={isAligned ? 'none' : '5 5'}
-                            strokeLinecap="round"
-                          />
-                          {/* Thoracic spine vector */}
-                          <line
-                            x1={shX}
-                            y1={shY}
-                            x2={shX}
-                            y2={hipEstY}
-                            stroke={isAligned ? 'var(--mint)' : 'var(--shrimp)'}
-                            strokeWidth="4"
-                            strokeDasharray={isAligned ? 'none' : '5 5'}
-                            strokeLinecap="round"
-                          />
-                          {/* Nodes */}
-                          <circle cx={earX} cy={earY} r="6" fill="#fff" stroke={isAligned ? 'var(--mint)' : 'var(--shrimp)'} strokeWidth="3" />
-                          <circle cx={shLeftX} cy={shLeftY} r="5" fill="#fff" stroke={isAligned ? 'var(--mint)' : 'var(--shrimp)'} strokeWidth="2.5" />
-                          <circle cx={shRightX} cy={shRightY} r="5" fill="#fff" stroke={isAligned ? 'var(--mint)' : 'var(--shrimp)'} strokeWidth="2.5" />
-                          <circle cx={shX} cy={shY} r="5" fill={isAligned ? 'var(--mint)' : 'var(--shrimp)'} />
-                        </g>
-                      );
-                    })()
-                  ) : null}
-                </svg>
-
-                {/* Status Badge Tag */}
-                <div className="vf-badge-tag">
-                  {isCalibratingLive ? (
-                    <span className="vf-badge" style={{ background: 'var(--yellow)', color: 'var(--ink)' }}>
-                      <span className="vf-badge__dot" style={{ background: '#161616' }} />
-                      <b>KALIBRASI ({Math.round(calibProgress)}%) · Duduk Tegak</b>
-                    </span>
-                  ) : cameraActive ? (
-                    postureState === 'aligned' ? (
-                      <span className="vf-badge vf-badge--aligned">
-                        <span className="vf-badge__dot" />
-                        <b>POSTUR TEGAK</b>
-                      </span>
-                    ) : postureState === 'slouching' ? (
-                      <span className="vf-badge vf-badge--slouch">
-                        <span className="vf-badge__dot" />
-                        <b>POSTUR BUNGKUK</b>
-                      </span>
-                    ) : (
-                      <span className="vf-badge vf-badge--empty">
-                        <b>DI LUAR KAMERA</b>
-                      </span>
-                    )
-                  ) : (
-                    <span className="vf-badge vf-badge--empty">
-                      <b>KAMERA NONAKTIF</b>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Clean Footer Bar */}
-              <div className="vf-clean-footer">
-                <span className="vf-privacy-note">
-                  <ShieldCheck size={14} />
-                  <span>Video diproses di browser</span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* RIGHT COLUMN: Pomodoro Timer & Essential Telemetry */}
-          <div className="study-col study-col--right">
-            {/* Pomodoro Timer Card */}
-            <div className="card-staz card-staz--pomodoro">
-              <div className="pomodoro-header">
-                <div className="pomodoro-mode-switch">
-                  <button
-                    type="button"
-                    className={`pomo-pill ${pomodoroMode === 'focus' ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setPomodoroMode('focus');
-                      setTimeLeft(focusLength);
-                      setIsRunning(false);
-                    }}
-                  >
-                    <span>Fokus</span>
-                    <small>25 menit</small>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`pomo-pill ${pomodoroMode === 'break' ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setPomodoroMode('break');
-                      setTimeLeft(breakLength);
-                      setIsRunning(false);
-                    }}
-                  >
-                    <span>Istirahat</span>
-                    <small>5 menit</small>
-                  </button>
-                </div>
-
-                <span className="pomo-sprint-badge">
-                  Sesi {sprintCount}
-                </span>
-              </div>
-
-              {/* Giant Digital Timer Stage */}
-              <div className="pomodoro-timer-stage">
-                <span className="pomo-time-display">
-                  {formatTime(timeLeft)}
-                </span>
-                <p className="pomo-status-sub">
-                  {isRunning
-                    ? postureState === 'out_of_frame'
-                      ? 'Timer dijeda: kamu di luar kamera.'
-                      : pomodoroMode === 'focus'
-                        ? 'Sesi fokus berjalan.'
-                        : 'Saatnya istirahat sejenak.'
-                    : 'Siap saat kamu siap.'}
-                </p>
-              </div>
-
-              {/* Pomodoro Action Buttons */}
-              <div className="pomodoro-actions">
-                <button
-                  type="button"
-                  className="pill pill--dark pomo-play-btn"
-                  onClick={() => {
-                    if (!isRunning && soundEnabled) playTone('chime');
-                    if (!cameraActive && !isRunning) startCamera();
-                    setIsRunning(!isRunning);
-                  }}
-                >
-                  {isRunning ? <Pause size={18} /> : <Play size={18} />}
-                  <span>{isRunning ? 'Jeda' : 'Mulai sesi'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="pill pill--ghost"
-                  onClick={() => {
-                    setIsRunning(false);
-                    setTimeLeft(pomodoroMode === 'focus' ? focusLength : breakLength);
-                  }}
-                  title="Reset hitungan mundur"
-                >
-                  <RotateCcw size={16} />
-                  <span>Ulang</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="pill pill--ghost"
-                  onClick={() => handleSprintComplete('skipped')}
-                  title="Lompat ke mode berikutnya"
-                >
-                  <span>Lewati →</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Essential Metrics Card */}
-            <div className="card-staz card-staz--telemetry-clean">
-              <div className="tele-clean-head">
-                <h3 className="tele-clean-title">Sesi ini</h3>
-              </div>
-
-              <div className="tele-clean-grid">
-                <div className="tele-clean-item">
-                  <span className="tele-clean-label">Postur tegak</span>
-                  <span className="tele-clean-val tele-clean-val--mint">{postureScore}%</span>
-                </div>
-
-                <div className="tele-clean-item">
-                  <span className="tele-clean-label">Pengingat</span>
-                  <span className={`tele-clean-val ${slouchAlertCount > 0 ? 'tele-clean-val--coral' : ''}`}>
-                    {slouchAlertCount}
-                  </span>
-                </div>
-
-                <div className="tele-clean-item">
-                  <span className="tele-clean-label">Waktu aktif</span>
-                  <span className="tele-clean-val">{formatTime(totalDetectedSeconds)}</span>
-                </div>
-              </div>
-
-              <div className="tele-clean-footer">
-                <div className="tele-baseline-status">
-                  <span className={`status-dot ${baselineCalibrated ? 'is-ok' : 'is-warn'}`} />
-                  <span>
-                    Baseline:{' '}
-                    <strong>{baselineCalibrated ? 'Terkalibrasi (5 Detik)' : 'Standar Default'}</strong>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="tele-calib-btn"
-                  onClick={openCalibrationFlow}
-                >
-                  <Sparkles size={13} />
-                  <span>Kalibrasi Ulang</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      {/* ---------------------------------------------------- */}
-      {/* Initial / Onboarding Calibration Modal               */}
-      {/* ---------------------------------------------------- */}
-      {showCalibModal && (
-        <div className="calib-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="calib-modal">
-            <div className="calib-modal__head">
-              <div>
-                <span className="jp-label">（初回キャリブレーション）</span>
-                <h3 className="calib-modal__title">Kalibrasi Postur Awal</h3>
-              </div>
-              <button
-                type="button"
-                className="calib-modal__close"
-                onClick={() => {
-                  setShowCalibModal(false);
-                  setIsCalibratingLive(false);
-                }}
-                aria-label="Tutup"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="calib-modal__body">
-              <p className="calib-modal__lead">
-                Furai mendeteksi bungkuk secara adaptif dengan membandingkan posisi dudukmu terhadap acuan tegak alami. Duduklah tegak selama <strong>5 detik</strong>.
-              </p>
-
-              {/* Live Calibration Visualizer Stage */}
-              <div className="calib-modal__stage">
-                {cameraActive ? (
-                  <div className="calib-camera-preview-wrap">
-                    <video
-                      ref={modalVideoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="calib-preview-video"
-                    />
-
-                    {isCalibratingLive && (
-                      <div className="calib-overlay-countdown">
-                        <div className="calib-ring">
-                          <span className="calib-ring-number">
-                            {Math.max(1, Math.ceil(5 - (calibProgress / 100) * 5))}s
-                          </span>
-                          <span className="calib-ring-sub">Duduk Tegak</span>
-                        </div>
-                        <div className="calib-progress-track">
-                          <div
-                            className="calib-progress-fill"
-                            style={{ width: `${calibProgress}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {(calibSuccessNotice || baselineCalibrated) && !isCalibratingLive && (
-                      <div className="calib-overlay-success">
-                        <div className="calib-success-icon">
-                          <Check size={28} strokeWidth={3} />
-                        </div>
-                        <h4>✓ Postur Terkalibrasi!</h4>
-                        <p>Posisi idealmu berhasil disimpan.</p>
-                      </div>
-                    )}
-
-                    {!isCalibratingLive && !calibSuccessNotice && !baselineCalibrated && (
-                      <div className="calib-overlay-ready">
-                        <p>Kamera aktif! Duduklah tegak menghadap layar.</p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="calib-ready-box">
-                    <div className="calib-tips-list">
-                      <div className="calib-tip-item">
-                        <span className="calib-tip-num">1</span>
-                        <span>Posisikan layar sejajar dengan pandangan mata</span>
-                      </div>
-                      <div className="calib-tip-item">
-                        <span className="calib-tip-num">2</span>
-                        <span>Tarik kedua bahu rileks ke belakang, buka rongga dada</span>
-                      </div>
-                      <div className="calib-tip-item">
-                        <span className="calib-tip-num">3</span>
-                        <span>Sandarkan punggung secara tegak dan nyaman</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Action Buttons */}
-              <div className="calib-modal__actions">
-                {isCalibratingLive ? (
-                  <button
-                    type="button"
-                    className="pill pill--ghost pill--lg"
-                    onClick={() => {
-                      setIsCalibratingLive(false);
-                      setShowCalibModal(false);
-                    }}
-                  >
-                    Batal
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="pill pill--dark pill--lg calib-action-start"
-                      onClick={run5SecondCalibration}
-                    >
-                      <Sparkles size={18} />
-                      <span>
-                        {!cameraActive
-                          ? '📸 Aktifkan Kamera & Mulai Kalibrasi (5s)'
-                          : baselineCalibrated
-                          ? 'Mulai Kalibrasi Ulang (5s)'
-                          : 'Mulai Kalibrasi 5 Detik'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="pill pill--ghost pill--lg"
-                      onClick={() => {
-                        setShowCalibModal(false);
-                        if (!cameraActive) startCamera();
-                      }}
-                    >
-                      {baselineCalibrated ? 'Tutup & Mulai' : 'Lewati (Gunakan Standar Default)'}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+          {calibrating && <div className="workspace-calibration"><span>{t('study.calibrating')} {Math.round(calibrationProgress)}%</span><div><i style={{ width: `${calibrationProgress}%` }} /></div><p>{t('study.calibrationHelp')}</p></div>}
+          {notice && <p className={`workspace-notice ${notice === 'nudge' ? 'workspace-notice--alert' : ''}`} role="status">{t(`study.${notice}`)}</p>}
+          <div className="workspace-camera__footer"><span><ShieldCheck size={16} /> {t('study.local')}</span><div>
+            <button className="workspace-icon" onClick={toggleSound} aria-label={t(sound ? 'study.soundOn' : 'study.soundOff')}>{sound ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
+            {cameraState === 'on' && <button className="workspace-secondary" onClick={recalibrate}><RotateCcw size={15} /> {t(calibrated ? 'study.recalibrate' : 'study.calibrate')}</button>}
+          </div></div>
+        </section>
+        <section className="workspace-timer" aria-label={t('study.auto')}>
+          <div className="workspace-timer__top"><span className="simple-eyebrow">{t('study.auto').toUpperCase()}</span><span>{t('study.session', { count: flow.sprint })}</span></div>
+          <div className="workspace-timer__clock"><span>{t(`study.${phase}`)}</span><strong>{formatClock(flow.remainingMs)}</strong><p aria-live="polite">{status}</p></div>
+          {cameraState === 'on' && <div className="workspace-timer__action"><button className="workspace-end" onClick={stopCamera}><CameraOff size={18} /> {t('study.end')}</button></div>}
+          <div className="workspace-timer__rule"><strong>{t('study.autoDesc')}</strong><span>{t('study.noManual')}</span></div>
+        </section>
+      </div>
+      <section className="workspace-metrics" aria-label={t('profile.sessions')}>
+        <div><span>{t('study.score')}</span><strong>{score}%</strong></div>
+        <div><span>{t('study.reminders')}</span><strong>{stats.alerts}</strong></div>
+        <div><span>{t('study.active')}</span><strong>{formatClock(stats.detectedMs)}</strong></div>
+        <div><span>{t('study.baseline')}</span><strong>{calibrated ? '✓' : '—'}</strong></div>
+      </section>
+      <p className="workspace-disclaimer">{t('study.notMedical')}</p>
+    </main>
+  </div>;
 }

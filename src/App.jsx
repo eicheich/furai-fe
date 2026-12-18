@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowRight, Camera, ShieldCheck, Timer } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { initializeLanguage } from './i18n';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthPage from './components/AuthPage';
@@ -20,7 +22,7 @@ function viewFromHash() {
 
 function clearLocalStudyData() {
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith('furai_')) localStorage.removeItem(key);
+    if (key.startsWith('furai_') && key !== 'furai_language') localStorage.removeItem(key);
   }
 }
 
@@ -33,47 +35,48 @@ async function loadPreferences() {
 }
 
 function LandingPage({ user, onStart }) {
+  const { t } = useTranslation();
   return <main className="simple-home">
     <section className="simple-hero" id="top">
       <div className="simple-wrap simple-hero__grid">
         <div className="simple-hero__copy">
-          <span className="simple-eyebrow">FURAI · TEMAN BELAJAR</span>
-          <h1>Belajar fokus.<br /><span>Duduk lebih nyaman.</span></h1>
-          <p>Furai mengingatkan saat kamu mulai bungkuk. Nyalakan kamera, kalibrasi postur, lalu mulai sesi belajar 25 menit.</p>
+          <span className="simple-eyebrow">{t('home.eyebrow')}</span>
+          <h1>{t('home.title1')}<br /><span>{t('home.title2')}</span></h1>
+          <p>{t('home.intro')}</p>
           <div className="simple-hero__actions">
             <button className="simple-button simple-button--primary" onClick={onStart}>
-              {user ? 'Mulai sesi belajar' : 'Mulai dengan Furai'} <ArrowRight size={18} />
+              {user ? t('home.resume') : t('home.start')} <ArrowRight size={18} />
             </button>
-            <a href="#cara-kerja" className="simple-text-link">Lihat cara kerja</a>
+            <a href="#cara-kerja" className="simple-text-link">{t('home.howLink')}</a>
           </div>
-          <p className="simple-hero__note"><ShieldCheck size={16} /> Video diproses di browser, tanpa unggah rekaman.</p>
+          <p className="simple-hero__note"><ShieldCheck size={16} /> {t('home.local')}</p>
         </div>
-        <div className="simple-preview" aria-label="Ilustrasi sesi belajar Furai">
-          <div className="simple-preview__bar"><span>Furai / ruang belajar</span><span className="simple-preview__live"><i /> KAMERA LOKAL</span></div>
+        <div className="simple-preview" aria-label={t('home.preview')}>
+          <div className="simple-preview__bar"><span>{t('home.preview')}</span><span className="simple-preview__live"><i /> {t('home.cameraLocal')}</span></div>
           <div className="simple-preview__image">
-            <img src="/assets/shrimp-chair.svg" alt="Maskot Furai duduk di depan meja belajar" />
-            <span className="simple-preview__status">Pengingat postur yang lembut</span>
+            <img src="/assets/shrimp-chair.svg" alt="Furai mascot sitting at a desk" />
+            <span className="simple-preview__status">{t('home.gentle')}</span>
           </div>
-          <div className="simple-preview__bottom"><span><Timer size={16} /> Fokus</span><strong>25:00</strong><span>Siap mulai</span></div>
+          <div className="simple-preview__bottom"><span><Timer size={16} /> {t('home.focus')}</span><strong>25:00</strong><span>{t('home.ready')}</span></div>
         </div>
       </div>
     </section>
 
     <section className="simple-how" id="cara-kerja">
       <div className="simple-wrap">
-        <div className="simple-section-head"><span className="simple-eyebrow">CARA KERJA</span><h2>Tiga langkah, lalu belajar.</h2></div>
+        <div className="simple-section-head"><span className="simple-eyebrow">{t('nav.how').toUpperCase()}</span><h2>{t('home.howTitle')}</h2></div>
         <div className="simple-steps">
-          <article><span className="simple-step-no">01</span><Camera size={27} /><h3>Izinkan kamera</h3><p>Furai membaca titik postur langsung di perangkatmu.</p></article>
-          <article><span className="simple-step-no">02</span><span className="simple-step-symbol">姿</span><h3>Duduk tegak 5 detik</h3><p>Posisi ini menjadi acuan untuk mengingatkanmu.</p></article>
-          <article><span className="simple-step-no">03</span><Timer size={27} /><h3>Mulai fokus</h3><p>Timer berjalan. Jika terlalu lama bungkuk, Furai memberi tanda.</p></article>
+          <article><span className="simple-step-no">01</span><Camera size={27} /><h3>{t('home.step1')}</h3><p>{t('home.step1body')}</p></article>
+          <article><span className="simple-step-no">02</span><ShieldCheck size={27} /><h3>{t('home.step2')}</h3><p>{t('home.step2body')}</p></article>
+          <article><span className="simple-step-no">03</span><Timer size={27} /><h3>{t('home.step3')}</h3><p>{t('home.step3body')}</p></article>
         </div>
       </div>
     </section>
 
     <section className="simple-privacy" id="privasi">
       <div className="simple-wrap simple-privacy__grid">
-        <div><span className="simple-eyebrow">PRIVASI</span><h2>Kamera tetap di perangkatmu.</h2></div>
-        <p>Video tidak direkam atau dikirim ke server. Akun menyimpan profil, pengaturan, dan ringkasan sesi belajar agar progresmu tersedia saat masuk kembali.</p>
+        <div><span className="simple-eyebrow">{t('nav.privacy').toUpperCase()}</span><h2>{t('home.privacyTitle')}</h2></div>
+        <p>{t('home.privacyBody')}</p>
       </div>
     </section>
   </main>;
@@ -91,6 +94,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    initializeLanguage();
     let active = true;
     getSessionUser().then(async ({ user: sessionUser }) => {
       if (!active) return;

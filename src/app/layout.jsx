@@ -1,13 +1,14 @@
 import '../index.css';
 import '../simple.css';
+import '../workspace.css';
 
 export const metadata = {
-  title: 'Furai — teman belajar dan pengingat postur',
-  description: 'Belajar fokus dengan timer dan pengingat postur di browser.',
+  title: 'Furai — focus and posture companion',
+  description: 'Automatic focus breaks and gentle posture feedback, right in your browser.',
 };
 
 export default function RootLayout({ children }) {
-  return <html lang="id"><head>
+  return <html lang="en"><head>
     <meta name="theme-color" content="#303ca3" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
