@@ -52,6 +52,14 @@ export function Reflection({ session, onDone }) {
 
 export function History({ compact = false }) {
   const { t, i18n } = useTranslation();
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const sync = () => {
+      if (!active) refresh((n) => n + 1);
+    };
+    window.addEventListener('focus-saved', sync);
+    return () => window.removeEventListener('focus-saved', sync);
+  }, [active]);
   const [rows, set] = useState([]),
     [page, jump] = useState(0),
     [more, next] = useState(false),
@@ -74,7 +82,7 @@ export function History({ compact = false }) {
     return () => {
       live = false;
     };
-  }, [page]);
+  }, [page, revision]);
   return (
     <section className="journal">
       <div className="journal-head">

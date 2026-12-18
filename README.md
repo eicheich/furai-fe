@@ -19,7 +19,7 @@ In Supabase Auth, allow the local and deployed callback URL ending in /auth/call
 ## Study flow
 
 - The default UI language is English. The EN/ID selector persists the choice on the device; visible UI copy comes from the i18next catalogs in `src/i18n.js`.
-- Focus and rest default to 25 and 5 minutes. Choose 1–240 minutes per interval. Returning from an absence resumes the interrupted interval immediately. A scheduled rest runs to completion. The optional hours goal tracks focus across intervals until End session.
+- Focus and rest default to 25 and 5 minutes. Choose 1–240 minutes per interval. Returning from an absence resumes the interrupted interval immediately. A scheduled rest runs to completion. The optional daily goal counts focused time across sessions, including partial intervals, on the local date they end. Durations and goal are remembered on this device. A refresh can recover unfinished focus in the same tab for 24 hours. On failed sync, a session summary (including topic) remains in browser storage for retry under the same account. Reset study data clears pending summaries on this device.
 - A personalized baseline, landmark visibility checks, smoothing, and delayed alerts reduce false posture reminders. The posture signal is a comfort cue, not a medical assessment.
 - `npm test` covers detector and timer transitions plus translation catalog coverage. `npm run build` checks the production bundle. See [UX review](docs/ux-review.md) for the visual and flow checks.
 

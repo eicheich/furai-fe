@@ -18,11 +18,15 @@ export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBack
   const [confirmLogout, setConfirmLogout] = useState(false);
 
   useEffect(() => {
-    getUserSummaryStatsFromDb()
-      .then((value) => {
-        if (value) setStats(value);
-      })
-      .catch((error) => console.warn('Stats failed:', error));
+    const sync = () =>
+      getUserSummaryStatsFromDb()
+        .then((value) => {
+          if (value) setStats(value);
+        })
+        .catch((error) => console.warn('Stats failed:', error));
+    sync();
+    window.addEventListener('focus-saved', sync);
+    return () => window.removeEventListener('focus-saved', sync);
   }, []);
   useEffect(() => {
     setForm({ name: user?.name || '', major: user?.major || '' });
@@ -70,6 +74,9 @@ export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBack
       if (!window.confirm(t('journal.confirmReset'))) return;
       await resetUserData();
       localStorage.removeItem('furai_plan');
+      sessionStorage.removeItem('furai_interrupted_' + user.id);
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('furai_outbox_' + user.id + '_')) localStorage.removeItem(key);
       ['furai_posture_baseline', 'furai_baseline_calibrated'].forEach((key) => localStorage.removeItem(key));
       setStats({ streak_days: 0, avg_score: 0, total_sprints: 0 });
       for (const key of Object.keys(localStorage))

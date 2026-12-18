@@ -32,7 +32,14 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Invalid session data' }, { status: 400 });
     }
     const score = upright + slouch > 0 ? Math.round((100 * upright) / (upright + slouch)) : null;
+    if (body.id && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id))
+      return new Response(null, { status: 400 });
+    if (body.owner && body.owner !== user.id) return new Response(null, { status: 403 });
     const row = {
+      ...(body.id ? { id: body.id } : {}),
+      ...(Number.isFinite(body.finishedAt) && body.finishedAt > 0 && body.finishedAt <= Date.now() + 60000
+        ? { created_at: new Date(body.finishedAt).toISOString() }
+        : {}),
       user_id: user.id,
       mode,
       status,
@@ -49,12 +56,20 @@ export async function POST(request) {
       .slice(0, 120);
     const insert = (values) => supabase.from('furai_study_sessions').insert(values).select('id').single();
     let { data, error } = await insert(topic ? { ...row, topic } : row);
-    if (error?.code === 'PGRST204' && topic) {
-      const fallback = await insert(row);
-      if (fallback.error) throw fallback.error;
-      return NextResponse.json({ ...fallback.data, missingJournal: true });
+    const missingJournal = error?.code === 'PGRST204' && !!topic;
+    if (missingJournal) ({ data, error } = await insert(row));
+    // A retry after a lost response must never overwrite an edited reflection.
+    if (error?.code === '23505' && body.id) {
+      const existing = await supabase
+        .from('furai_study_sessions')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('id', body.id)
+        .maybeSingle();
+      if (existing.data) return NextResponse.json({ ...existing.data, missingJournal });
     }
     if (error) throw error;
+    if (missingJournal) return NextResponse.json({ ...data, missingJournal: true });
     return NextResponse.json({ id: data.id });
   } catch (error) {
     console.error('Session save failed', error);
@@ -67,14 +82,19 @@ export async function GET(request) {
   if (!user) return new Response(null, { status: 401 });
   const page = Number(new URL(request.url).searchParams.get('page'));
   if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return new Response(null, { status: 400 });
-  const { data, error } = await supabase
-    .from('furai_study_sessions')
-    .select('*')
-    .eq('user_id', user.id)
-    .eq('mode', 'focus')
-    .order('created_at', { ascending: false })
-    .order('id')
-    .range(page * 20, page * 20 + 20);
+  const summary = new URL(request.url).searchParams.has('summary');
+  const fields = 'created_at,actual_duration_sec,planned_duration_sec,status';
+  const query = (columns) =>
+    supabase
+      .from('furai_study_sessions')
+      .select(columns)
+      .eq('user_id', user.id)
+      .eq('mode', 'focus')
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(page * 20, page * 20 + 20);
+  let { data, error } = await query(summary ? fields + ',topic' : '*');
+  if (summary && error?.code === '42703') ({ data, error } = await query(fields));
   if (error) return new Response(null, { status: 503 });
   return NextResponse.json(
     { sessions: data.slice(0, 20), more: data.length > 20 },

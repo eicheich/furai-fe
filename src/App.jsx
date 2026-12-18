@@ -29,7 +29,8 @@ function viewFromHash() {
 
 function clearLocalStudyData() {
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith('furai_') && key !== 'furai_language') localStorage.removeItem(key);
+    if (key.startsWith('furai_') && key !== 'furai_language' && !key.startsWith('furai_outbox_'))
+      localStorage.removeItem(key);
   }
 }
 
@@ -198,6 +199,7 @@ export default function App() {
       window.alert(error.message);
       return;
     }
+    sessionStorage.removeItem('furai_interrupted_' + user.id);
     clearLocalStudyData();
     setUser(null);
     navigate('landing');

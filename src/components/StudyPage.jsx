@@ -8,7 +8,9 @@ import {
   extractPostureFeatures,
 } from '../utils/postureEngine';
 import { advanceStudyFlow, createStudyFlow, formatClock } from '../utils/studyFlow';
-import { saveCalibrationToDb, saveStudySessionToDb } from '../utils/db';
+import { Progress, useSessionSync } from './Progress';
+import { restoreFocus } from '../utils/progress';
+import { saveCalibrationToDb } from '../utils/db';
 
 function cue() {
   try {
@@ -48,14 +50,24 @@ export default function StudyPage({ user, visible, onLive }) {
     } catch {}
     return { topic: '', focus: 25, rest: 5, goal: '' };
   });
-  const [completed, setCompleted] = useState(0);
+  const checkpointKey = 'furai_interrupted_' + user.id;
+  const [resume, setResume] = useState(() => {
+    try {
+      return restoreFocus(JSON.parse(sessionStorage.getItem(checkpointKey)), Date.now());
+    } catch {
+      return null;
+    }
+  });
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  const [privateView, hidePreview] = useState(false);
   const [review, setReview] = useState(null);
   useEffect(() => {
     const clear = () => setReview(null);
     window.addEventListener('journal-saved', clear);
     return () => window.removeEventListener('journal-saved', clear);
   }, []);
-  const [failure, fail] = useState(false);
+  const { queue, pending, missing, flush, revision } = useSessionSync(user.id, setReview);
   const topicRef = useRef('');
   const generation = useRef(0);
   const lastResult = useRef(0);
@@ -99,8 +111,7 @@ export default function StudyPage({ user, visible, onLive }) {
     const upright = Math.min(actual, Math.floor(statsRef.current.uprightMs / 1000));
     const detected = Math.min(actual, Math.floor(statsRef.current.detectedMs / 1000));
     const topic = topicRef.current;
-    if (reason === 'completed') setCompleted((v) => v + actual);
-    saveStudySessionToDb({
+    queue({
       mode: 'focus',
       status: reason === 'completed' ? 'completed' : 'skipped',
       sprintNumber: snapshot.sprint,
@@ -110,17 +121,27 @@ export default function StudyPage({ user, visible, onLive }) {
       uprightSeconds: upright,
       slouchSeconds: Math.max(0, detected - upright),
       slouchAlertCount: statsRef.current.alerts,
-    })
-      .then((result) => {
-        setReview({ ...result, topic });
-        fail(!!result.missingJournal);
-      })
-      .catch(() => fail(true));
+    });
+    try {
+      sessionStorage.removeItem(checkpointKey);
+    } catch {}
     statsRef.current = { uprightMs: 0, detectedMs: 0, alerts: 0 };
     setStats(statsRef.current);
   };
 
   useEffect(() => {
+    let lastBackup = 0;
+    function checkpoint() {
+      const flow = flowRef.current;
+      if (!cameraRef.current || flow.focusElapsedMs < 1000 || flow.breakReason === 'completed') return;
+      try {
+        sessionStorage.setItem(
+          checkpointKey,
+          JSON.stringify({ flow, plan: planRef.current, stats: statsRef.current, savedAt: Date.now() }),
+        );
+      } catch {}
+    }
+    window.addEventListener('pagehide', checkpoint);
     const timer = setInterval(() => {
       const previous = flowRef.current;
       const now = Date.now();
@@ -146,8 +167,15 @@ export default function StudyPage({ user, visible, onLive }) {
       }
       flowRef.current = next;
       setFlow(next);
+      if (now - lastBackup >= 1000) {
+        checkpoint();
+        lastBackup = now;
+      }
     }, 250);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pagehide', checkpoint);
+    };
   }, [user?.id]);
 
   const stopCamera = () => {
@@ -164,7 +192,7 @@ export default function StudyPage({ user, visible, onLive }) {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
-    if (flowRef.current.phase === 'focus' || flowRef.current.breakReason === 'away')
+    if (flowRef.current.focusElapsedMs >= 1000 && flowRef.current.breakReason !== 'completed')
       saveFocus(flowRef.current, 'away');
     flowRef.current = planned();
     statsRef.current = { uprightMs: 0, detectedMs: 0, alerts: 0 };
@@ -179,7 +207,7 @@ export default function StudyPage({ user, visible, onLive }) {
 
   useEffect(
     () => () => {
-      if (flowRef.current.phase === 'focus' || flowRef.current.breakReason === 'away')
+      if (flowRef.current.focusElapsedMs >= 1000 && flowRef.current.breakReason !== 'completed')
         saveFocus(flowRef.current, 'away');
       generation.current++;
       cameraRef.current = false;
@@ -194,15 +222,14 @@ export default function StudyPage({ user, visible, onLive }) {
     [],
   );
 
-  const startCamera = async () => {
+  const startCamera = async (recovery = null) => {
     if (cameraRef.current || cameraState === 'loading') return;
-    if (!valid) return;
+    if (!valid && !recovery) return;
     const token = ++generation.current;
-    setCompleted(0);
+    const selected = recovery?.plan ?? plan;
     setReview(null);
-    topicRef.current = plan.topic.trim();
-    localStorage.setItem('furai_plan', JSON.stringify({ ...plan, topic: '', goal: '' }));
-    flowRef.current = planned();
+    topicRef.current = selected.topic.trim();
+    lastResult.current = 0;
     setCameraState('loading');
     setNotice('');
     try {
@@ -280,6 +307,13 @@ export default function StudyPage({ user, visible, onLive }) {
         }
       });
       poseRef.current = pose;
+      setPlan(selected);
+      localStorage.setItem('furai_plan', JSON.stringify({ ...selected, topic: '' }));
+      flowRef.current = recovery ? { ...recovery.flow, lastTick: Date.now() } : planned();
+      statsRef.current = recovery?.stats ?? { uprightMs: 0, detectedMs: 0, alerts: 0 };
+      setStats(statsRef.current);
+      setFlow(flowRef.current);
+      setResume(null);
       cameraRef.current = true;
       setCameraState('on');
       let lastFrame = 0;
@@ -366,7 +400,38 @@ export default function StudyPage({ user, visible, onLive }) {
             <h1>{(cameraState === 'on' && plan.topic.trim()) || t('journal.heading')}</h1>
           </div>
         </div>
-        {cameraState !== 'on' && (
+        <Progress
+          goal={resume?.plan.goal ?? plan.goal}
+          elapsed={flow.breakReason === 'completed' ? 0 : flow.focusElapsedMs / 1000}
+          active={cameraState === 'on' || !!resume}
+          visible={visible}
+          revision={revision}
+          onRepeat={(row) => {
+            setPlan({
+              ...plan,
+              topic: row.topic,
+              focus: Math.max(1, Math.round(row.planned_duration_sec / 60)),
+            });
+            document.querySelector('.plan input')?.focus();
+          }}
+        />
+        {resume && (
+          <div className="restore">
+            <b>
+              {t('daily.interrupted')} · {resume.plan.topic} · {formatClock(resume.flow.remainingMs)}
+            </b>
+            <button
+              disabled={cameraState === 'loading'}
+              onClick={() => {
+                sessionStorage.removeItem(checkpointKey);
+                setResume(null);
+              }}
+            >
+              {t('daily.discard')}
+            </button>
+          </div>
+        )}
+        {!resume && cameraState !== 'on' && (
           <fieldset className="plan" disabled={cameraState === 'loading'}>
             {['topic', 'focus', 'rest', 'goal'].map((k, i) => (
               <label key={k}>
@@ -386,21 +451,13 @@ export default function StudyPage({ user, visible, onLive }) {
             {!valid && <p role="alert">{t('journal.range')}</p>}
           </fieldset>
         )}
-        {cameraState === 'on' && plan.goal && (
-          <label className="target">
-            {t('journal.progress', {
-              minutes: Math.floor(
-                (completed + (flow.breakReason === 'completed' ? 0 : flow.focusElapsedMs / 1000)) / 60,
-              ),
-              hours: plan.goal,
-            })}
-            <progress
-              max={plan.goal * 3600}
-              value={completed + (flow.breakReason === 'completed' ? 0 : flow.focusElapsedMs / 1000)}
-            />
-          </label>
+        {pending && (
+          <div className="restore" role="alert">
+            {t('daily.pending')}
+            <button onClick={flush}>{t('daily.retry')}</button>
+          </div>
         )}
-        {failure && <p role="alert">{t('journal.failed')}</p>}
+        {missing && <p role="alert">{t('daily.missing')}</p>}
         {review && (
           <details key={review.id} className="journal recap">
             <summary>{t('journal.recap')}</summary>
@@ -416,6 +473,7 @@ export default function StudyPage({ user, visible, onLive }) {
                 playsInline
                 muted
                 className="workspace-video"
+                style={{ opacity: privateView ? 0 : 1 }}
                 hidden={cameraState !== 'on'}
               />
               {cameraState !== 'on' && (
@@ -424,11 +482,17 @@ export default function StudyPage({ user, visible, onLive }) {
                   <p>{t('study.cameraOff')}</p>
                   <button
                     className="workspace-start"
-                    onClick={startCamera}
-                    disabled={!valid || cameraState === 'loading'}
+                    onClick={() => startCamera(resume)}
+                    disabled={(!valid && !resume) || cameraState === 'loading'}
                   >
-                    <Camera size={18} /> {t('study.startCamera')}
+                    <Camera size={18} /> {t(resume ? 'daily.resume' : 'study.startCamera')}
                   </button>
+                </div>
+              )}
+              {cameraState === 'on' && privateView && (
+                <div className="workspace-camera__empty">
+                  <ShieldCheck size={32} />
+                  {t('daily.hidden')}
                 </div>
               )}
               {cameraState === 'on' && (
@@ -471,9 +535,14 @@ export default function StudyPage({ user, visible, onLive }) {
                   {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
                 </button>
                 {cameraState === 'on' && (
-                  <button className="workspace-secondary" onClick={recalibrate}>
-                    <RotateCcw size={15} /> {t(calibrated ? 'study.recalibrate' : 'study.calibrate')}
-                  </button>
+                  <>
+                    <button className="workspace-secondary" onClick={() => hidePreview(!privateView)}>
+                      {t(privateView ? 'daily.show' : 'daily.hide')}
+                    </button>
+                    <button className="workspace-secondary" onClick={recalibrate}>
+                      <RotateCcw size={15} /> {t(calibrated ? 'study.recalibrate' : 'study.calibrate')}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -486,7 +555,11 @@ export default function StudyPage({ user, visible, onLive }) {
             <div className="workspace-timer__clock">
               <span>{t(`study.${phase}`)}</span>
               <strong>
-                {formatClock(cameraState !== 'on' ? (valid ? plan.focus * 60000 : 0) : flow.remainingMs)}
+                {formatClock(
+                  cameraState !== 'on'
+                    ? (resume?.flow.remainingMs ?? (valid ? plan.focus * 60000 : 0))
+                    : flow.remainingMs,
+                )}
               </strong>
               <p aria-live="polite">{status}</p>
             </div>
@@ -498,29 +571,31 @@ export default function StudyPage({ user, visible, onLive }) {
               </div>
             )}
             <div className="workspace-timer__rule">
-              <strong>{t('journal.schedule', { focus: plan.focus, rest: plan.rest })}</strong>
+              <strong>{t('journal.schedule', resume?.plan ?? plan)}</strong>
               <span>{t('journal.resume')}</span>
             </div>
           </section>
         </div>
-        <section className="workspace-metrics" aria-label={t('profile.sessions')}>
-          <div>
-            <span>{t('study.score')}</span>
-            <strong>{score}%</strong>
-          </div>
-          <div>
-            <span>{t('study.reminders')}</span>
-            <strong>{stats.alerts}</strong>
-          </div>
-          <div>
-            <span>{t('study.active')}</span>
-            <strong>{formatClock(stats.detectedMs)}</strong>
-          </div>
-          <div>
-            <span>{t('study.baseline')}</span>
-            <strong>{calibrated ? '✓' : '—'}</strong>
-          </div>
-        </section>
+        {cameraState === 'on' && (
+          <section className="workspace-metrics" aria-label={t('profile.sessions')}>
+            <div>
+              <span>{t('study.score')}</span>
+              <strong>{stats.detectedMs ? score + '%' : '—'}</strong>
+            </div>
+            <div>
+              <span>{t('study.reminders')}</span>
+              <strong>{stats.alerts}</strong>
+            </div>
+            <div>
+              <span>{t('study.active')}</span>
+              <strong>{formatClock(stats.detectedMs)}</strong>
+            </div>
+            <div>
+              <span>{t('study.baseline')}</span>
+              <strong>{calibrated ? '✓' : '—'}</strong>
+            </div>
+          </section>
+        )}
         <p className="workspace-disclaimer">{t('study.notMedical')}</p>
       </main>
     </div>
