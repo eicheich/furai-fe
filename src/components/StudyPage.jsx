@@ -472,7 +472,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
 
             <div className="study-brand">
               <span className="study-brand__logo">Furai</span>
-              <span className="study-brand__jp">学習スペース</span>
+              <span className="study-brand__jp">Ruang belajar</span>
             </div>
           </div>
 
@@ -486,7 +486,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
             >
               <Sparkles size={14} />
               <span className="study-calib-text-full">
-                {baselineCalibrated ? 'Terkalibrasi (5s)' : 'Mulai Kalibrasi'}
+                {baselineCalibrated ? 'Kalibrasi ulang' : 'Kalibrasi'}
               </span>
               <span className="study-calib-text-short">
                 {baselineCalibrated ? 'Terkalibrasi' : 'Kalibrasi'}
@@ -544,22 +544,12 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
             <div className="card-staz card-staz--viewfinder">
               <div className="card-staz__head">
                 <div>
-                  <span className="jp-label">（リアルタイム姿勢検知）</span>
                   <h2 className="display" style={{ fontSize: '24px', margin: 0 }}>
-                    POSTURE RADAR
+                    Kamera & postur
                   </h2>
                 </div>
 
                 <div className="viewfinder-controls">
-                  <button
-                    type="button"
-                    className={`vf-icon-btn ${isCalibratingLive ? 'is-active' : ''}`}
-                    onClick={openCalibrationFlow}
-                    title="Kalibrasi Ulang (Tekan 'c')"
-                  >
-                    <Sparkles size={16} />
-                  </button>
-
                   <button
                     type="button"
                     className={`vf-icon-btn ${soundEnabled ? 'is-active' : ''}`}
@@ -697,16 +687,16 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                     postureState === 'aligned' ? (
                       <span className="vf-badge vf-badge--aligned">
                         <span className="vf-badge__dot" />
-                        <b>TEGAK · ALIGNED</b>
+                        <b>POSTUR TEGAK</b>
                       </span>
                     ) : postureState === 'slouching' ? (
                       <span className="vf-badge vf-badge--slouch">
                         <span className="vf-badge__dot" />
-                        <b>BUNGKUK · SLOUCH</b>
+                        <b>POSTUR BUNGKUK</b>
                       </span>
                     ) : (
                       <span className="vf-badge vf-badge--empty">
-                        <b>DI LUAR FRAME · Sesi Dijeda</b>
+                        <b>DI LUAR KAMERA</b>
                       </span>
                     )
                   ) : (
@@ -721,16 +711,8 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
               <div className="vf-clean-footer">
                 <span className="vf-privacy-note">
                   <ShieldCheck size={14} />
-                  <span>100% lokal di browser · Video tidak dikirim ke server</span>
+                  <span>Video diproses di browser</span>
                 </span>
-                <button
-                  type="button"
-                  className="vf-recalib-link"
-                  onClick={openCalibrationFlow}
-                >
-                  <Sparkles size={13} />
-                  <span>Tekan <b>C</b> untuk kalibrasi</span>
-                </button>
               </div>
             </div>
           </div>
@@ -750,8 +732,8 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                       setIsRunning(false);
                     }}
                   >
-                    <span>集中 Focus</span>
-                    <small>25m</small>
+                    <span>Fokus</span>
+                    <small>25 menit</small>
                   </button>
 
                   <button
@@ -763,13 +745,13 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                       setIsRunning(false);
                     }}
                   >
-                    <span>休憩 Break</span>
-                    <small>5m</small>
+                    <span>Istirahat</span>
+                    <small>5 menit</small>
                   </button>
                 </div>
 
                 <span className="pomo-sprint-badge">
-                  SPRINT #{sprintCount}
+                  Sesi {sprintCount}
                 </span>
               </div>
 
@@ -781,11 +763,11 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                 <p className="pomo-status-sub">
                   {isRunning
                     ? postureState === 'out_of_frame'
-                      ? '⏸ Sesi dijeda otomatis (di luar jangkauan kamera)'
+                      ? 'Timer dijeda: kamu di luar kamera.'
                       : pomodoroMode === 'focus'
-                        ? 'Sesi fokus berjalan. Pertahankan postur duduk tegak!'
-                        : 'Waktu istirahat sejenak. Regangkan bahu dan leher.'
-                    : 'Sesi dijeda. Klik Mulai untuk memulai sesi fokus.'}
+                        ? 'Sesi fokus berjalan.'
+                        : 'Saatnya istirahat sejenak.'
+                    : 'Siap saat kamu siap.'}
                 </p>
               </div>
 
@@ -801,7 +783,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                   }}
                 >
                   {isRunning ? <Pause size={18} /> : <Play size={18} />}
-                  <span>{isRunning ? 'Pause Sprint' : 'Start Focus Sprint'}</span>
+                  <span>{isRunning ? 'Jeda' : 'Mulai sesi'}</span>
                 </button>
 
                 <button
@@ -814,7 +796,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                   title="Reset hitungan mundur"
                 >
                   <RotateCcw size={16} />
-                  <span>Reset</span>
+                  <span>Ulang</span>
                 </button>
 
                 <button
@@ -823,7 +805,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
                   onClick={() => handleSprintComplete('skipped')}
                   title="Lompat ke mode berikutnya"
                 >
-                  <span>Skip →</span>
+                  <span>Lewati →</span>
                 </button>
               </div>
             </div>
@@ -831,29 +813,25 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
             {/* Essential Metrics Card */}
             <div className="card-staz card-staz--telemetry-clean">
               <div className="tele-clean-head">
-                <span className="jp-label">（セッション統計）</span>
-                <h3 className="tele-clean-title">SESSION STATS</h3>
+                <h3 className="tele-clean-title">Sesi ini</h3>
               </div>
 
               <div className="tele-clean-grid">
                 <div className="tele-clean-item">
-                  <span className="tele-clean-label">UPRIGHT SCORE</span>
+                  <span className="tele-clean-label">Postur tegak</span>
                   <span className="tele-clean-val tele-clean-val--mint">{postureScore}%</span>
-                  <span className="tele-clean-sub">Waktu duduk tegak</span>
                 </div>
 
                 <div className="tele-clean-item">
-                  <span className="tele-clean-label">SLOUCH ALERTS</span>
+                  <span className="tele-clean-label">Pengingat</span>
                   <span className={`tele-clean-val ${slouchAlertCount > 0 ? 'tele-clean-val--coral' : ''}`}>
                     {slouchAlertCount}
                   </span>
-                  <span className="tele-clean-sub">Peringatan bungkuk</span>
                 </div>
 
                 <div className="tele-clean-item">
-                  <span className="tele-clean-label">ACTIVE TIME</span>
+                  <span className="tele-clean-label">Waktu aktif</span>
                   <span className="tele-clean-val">{formatTime(totalDetectedSeconds)}</span>
-                  <span className="tele-clean-sub">Waktu sesi aktif</span>
                 </div>
               </div>
 

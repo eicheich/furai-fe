@@ -9,20 +9,6 @@ const ARCHETYPES = [
   { id: 'chill', title: 'Casual Learner', jp: 'マイペース' },
 ];
 
-const BADGES = [
-  { kanji: '守', color: 'var(--yellow)', name: 'Spine Defender', meta: '≥ 85% × 3 sprints' },
-  { kanji: '続', color: 'var(--coral)', name: 'Streak Pioneer', meta: '3-day streak' },
-  { kanji: '完', color: 'var(--mint)', name: 'Zero Slouch', meta: '25 min, 0 nudges' },
-  { kanji: '柔', color: '#fff', name: 'Zen Stretcher', meta: 'All 3 stretches' },
-];
-
-const STATS = [
-  { no: 'STREAK', val: '3', unit: 'days' },
-  { no: 'AVG SCORE', val: '91', unit: '%' },
-  { no: 'SPRINTS', val: '14', unit: 'done' },
-  { no: 'BADGES', val: '4', unit: '/ 4' },
-];
-
 const pref = (k, d) => localStorage.getItem(k) ?? d;
 
 export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStudy, onBackToHome }) {
@@ -187,24 +173,13 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
             Furai <span className="logo__jp">フライ</span>
           </a>
 
-          <button
-            type="button"
-            className="pill pill--light pf-bar__settings-btn"
-            onClick={() => openSettingsModal('preferences')}
-            title="Open Settings Menu"
-          >
-            <Sliders size={14} />
-            <span>Settings （設定）</span>
-          </button>
         </header>
 
         <div className="pf-stage">
-          <p className="pf-stage__vertical">背筋、のびてる？</p>
-
           <div className="pf-stage__id">
             <div className="pf-initial">{initial}</div>
             <div>
-              <p className="jp-label">（プロフィール）</p>
+              <p className="jp-label">PROFIL</p>
               <h1 className="pf-name">{form.name}</h1>
               <p className="pf-meta">
                 <span className="pf-tag">{arch.jp}</span>
@@ -217,14 +192,14 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
                   className="pill pill--dark pf-stage__btn"
                   onClick={() => openSettingsModal('profile')}
                 >
-                  <User size={13} /> Edit Profile （編集）
+                  <User size={13} /> Edit profil
                 </button>
                 <button
                   type="button"
                   className="pill pill--light pf-stage__btn"
                   onClick={() => openSettingsModal('preferences')}
                 >
-                  <Sliders size={13} /> Settings （設定）
+                  <Sliders size={13} /> Pengaturan
                 </button>
               </div>
             </div>
@@ -232,58 +207,29 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
 
           <div className="pf-stats">
             <div className="pf-stat">
-              <span className="pf-stat__no">ACTIVE DAYS</span>
+              <span className="pf-stat__no">HARI AKTIF</span>
               <span className="pf-stat__val">
                 {dbStats.streakDays}
-                <small>days</small>
+                <small>hari</small>
               </span>
             </div>
             <div className="pf-stat">
-              <span className="pf-stat__no">AVG SCORE</span>
+              <span className="pf-stat__no">RATA-RATA POSTUR</span>
               <span className="pf-stat__val">
                 {dbStats.avgScore}
                 <small>%</small>
               </span>
             </div>
             <div className="pf-stat">
-              <span className="pf-stat__no">SPRINTS</span>
+              <span className="pf-stat__no">SESI FOKUS</span>
               <span className="pf-stat__val">
                 {dbStats.totalSprints}
-                <small>done</small>
-              </span>
-            </div>
-            <div className="pf-stat">
-              <span className="pf-stat__no">BADGES</span>
-              <span className="pf-stat__val">
-                {dbStats.badges}
-                <small>/ 4</small>
+                <small>selesai</small>
               </span>
             </div>
           </div>
         </div>
       </section>
-
-      {/* Badges — dōzo sky band */}
-      <div className="band band--sky pf-band">
-        <section className="section">
-          <div className="section-head">
-            <span className="eyebrow">COMING SOON</span>
-            <h2 className="display">Badge goals</h2>
-            <p className="section-head__jp">（獲得バッジ）</p>
-          </div>
-          <div className="pf-badges">
-            {BADGES.map((b) => (
-              <div className="pf-badge" key={b.name}>
-                <div className="pf-badge__circle" style={{ background: b.color }}>
-                  {b.kanji}
-                </div>
-                <h3>{b.name}</h3>
-                <span>{b.meta}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
 
       {/* ======================================================== */}
       {/* POPUP MODAL: SETTINGS & EDIT PROFILE                     */}

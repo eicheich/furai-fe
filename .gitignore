@@ -30,6 +30,7 @@ dist-ssr/
 !.env.example
 .env*.local
 .next/
+.taste-skill/
 
 # Editor & OS files
 .vscode/*

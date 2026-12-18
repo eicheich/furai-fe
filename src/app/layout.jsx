@@ -1,12 +1,13 @@
 import '../index.css';
+import '../simple.css';
 
 export const metadata = {
-  title: 'Furai — posture reveal',
-  description: 'A study buddy with a spine.',
+  title: 'Furai — teman belajar dan pengingat postur',
+  description: 'Belajar fokus dengan timer dan pengingat postur di browser.',
 };
 
 export default function RootLayout({ children }) {
-  return <html lang="en"><head>
+  return <html lang="id"><head>
     <meta name="theme-color" content="#303ca3" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
