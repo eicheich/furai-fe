@@ -1,0 +1,265 @@
+.bar {
+  position: relative;
+  z-index: 15;
+  background: #192153;
+  color: white;
+  font:
+    600 14px/1.3 system-ui,
+    sans-serif;
+}
+.bar > div,
+.bar a,
+.tabs,
+.tools,
+.language,
+.public {
+  display: flex;
+  align-items: center;
+}
+.bar > div {
+  height: 68px;
+  gap: 36px;
+}
+.bar a,
+.toggle {
+  color: #d7dcf6;
+  text-decoration: none;
+  gap: 9px;
+  min-height: 44px;
+  transition: color 0.15s;
+}
+.bar a:hover,
+.bar a[aria-current],
+.bar .brand {
+  color: white;
+}
+.bar :focus-visible,
+.language:focus-within {
+  outline: 2px solid #ffcb91;
+  outline-offset: 2px;
+}
+.bar .brand {
+  font:
+    800 27px/1 'M PLUS Rounded 1c',
+    system-ui,
+    sans-serif;
+  letter-spacing: -1.4px;
+  gap: 6px;
+}
+.tabs,
+.public {
+  align-self: stretch;
+  gap: 28px;
+}
+.tabs:before,
+.public:before,
+.tools:has(.account) .language:after {
+  content: '';
+  height: 22px;
+  width: 1px;
+  background: #ffffff30;
+}
+.tabs a {
+  height: 100%;
+  position: relative;
+  padding: 0 3px;
+  justify-content: center;
+}
+.tabs a[aria-current]:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  left: 0;
+  right: 0;
+  background: #ffa778;
+  border-radius: 4px 4px 0 0;
+}
+.tabs a[aria-current] svg {
+  color: #ffa778;
+}
+.tools {
+  margin-left: auto;
+  gap: 22px;
+}
+.language {
+  position: relative;
+  color: #e3e8ff;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.language select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.tools:has(.account) .language:after {
+  position: absolute;
+  right: -12px;
+}
+.bar .account {
+  color: white;
+  padding: 0 3px;
+}
+.account b {
+  height: 33px;
+  width: 33px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffcfaa;
+  color: #44220d;
+  font-weight: 750;
+}
+.account[aria-current] b {
+  outline: 2px solid #ffa778;
+  outline-offset: 3px;
+}
+.account span {
+  max-width: 115px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar .live {
+  color: #b4f4d7;
+  gap: 6px;
+  font-size: 12px;
+}
+.bar .join {
+  background: white;
+  color: #192153;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+}
+.bar .join:hover {
+  background: #ffe2cc;
+  color: #192153;
+}
+.toggle {
+  display: none;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+@media (max-width: 960px) {
+  .bar > div {
+    gap: 18px;
+  }
+  .tabs,
+  .public {
+    gap: 18px;
+  }
+  .account span,
+  .live span {
+    display: none;
+  }
+  .bar .live {
+    width: 28px;
+    justify-content: center;
+  }
+}
+@media (max-width: 800px) {
+  .bar > div {
+    height: 60px;
+    gap: 10px;
+  }
+  .bar .brand {
+    font-size: 23px;
+    gap: 3px;
+  }
+  .brand svg {
+    width: 30px;
+  }
+  .tabs:before,
+  .public:before,
+  .tools:has(.account) .language:after {
+    display: none;
+  }
+  .tools {
+    gap: 12px;
+  }
+  .toggle {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    order: -1;
+  }
+  .public {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: #192153;
+    padding: 6px 20px 14px;
+    box-shadow: 0 12px 18px #10163020;
+    border-top: 1px solid #ffffff25;
+  }
+  .public[data-open='true'] {
+    display: block;
+  }
+  .bar .join {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .tabs {
+    gap: 3px;
+    margin-left: auto;
+  }
+  .tabs a,
+  .bar .account {
+    width: 44px;
+    justify-content: center;
+  }
+  .tabs svg {
+    width: 21px;
+    height: 21px;
+  }
+  .tabs span,
+  .language svg:first-child {
+    display: none;
+  }
+  .tools {
+    gap: 9px;
+    font-size: 13px;
+  }
+  .language {
+    gap: 2px;
+    justify-content: center;
+    min-width: 36px;
+  }
+  .bar > div {
+    gap: 5px;
+  }
+}
+@media (max-width: 375px) {
+  .bar > div {
+    width: calc(100% - 16px);
+  }
+  .tools {
+    gap: 7px;
+  }
+  .tabs {
+    gap: 1px;
+  }
+  .bar .brand {
+    font-size: 21px;
+  }
+  .brand svg {
+    width: 25px;
+  }
+  .bar .join {
+    padding-inline: 8px;
+    margin-left: 5px;
+  }
+  .toggle {
+    width: 32px;
+  }
+}

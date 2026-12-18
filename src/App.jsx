@@ -224,7 +224,7 @@ export default function App() {
 
   return (
     <div className="simple-app">
-      <Navbar live={live} user={user} currentView={view} onNavigate={navigate} />
+      <Navbar live={live} user={user} currentView={view} />
       {view === 'terms' && <Terms user={user} />}
       {['reset', 'forgot', 'expired'].includes(view) && <Password key={view} mode={view} />}
       {view === 'history' && (

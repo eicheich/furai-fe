@@ -52,6 +52,7 @@ export function Reflection({ session, onDone }) {
 
 export function History({ compact = false }) {
   const { t, i18n } = useTranslation();
+  const [active, open] = useState(null);
   const [revision, refresh] = useState(0);
   useEffect(() => {
     const sync = () => {
@@ -63,8 +64,7 @@ export function History({ compact = false }) {
   const [rows, set] = useState([]),
     [page, jump] = useState(0),
     [more, next] = useState(false),
-    [state, status] = useState('loading'),
-    [active, open] = useState(null);
+    [state, status] = useState('loading');
   useEffect(() => {
     let live = true;
     status('loading');
