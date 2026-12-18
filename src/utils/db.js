@@ -18,6 +18,7 @@ export const syncUserToDb = (values) => request('/api/profile', {
   method: 'PATCH', body: JSON.stringify(values),
 });
 export const getUserSummaryStatsFromDb = () => request('/api/stats');
+export const getUserPreferencesFromDb = () => request('/api/preferences');
 export const saveUserPreferencesToDb = (_userId, values) => request('/api/preferences', {
   method: 'PUT', body: JSON.stringify(values),
 });

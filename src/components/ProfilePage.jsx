@@ -55,7 +55,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
     badges: 0,
   });
 
-  // Muat statistik nyata dari Neon DB bila user terhubung
+  // Muat statistik nyata dari Supabase bila user terhubung
   useEffect(() => {
     if (user?.id) {
       getUserSummaryStatsFromDb().then((st) => {
@@ -67,7 +67,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
             badges: 0,
           });
         }
-      }).catch((e) => console.warn('Neon stats load error:', e));
+      }).catch((e) => console.warn('Stats load error:', e));
     }
   }, [user?.id]);
 
@@ -90,7 +90,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onBackToStud
         soundEnabled: key === 'furai_pref_sound' ? val : sound,
         sensitivity: key === 'furai_pref_sens' ? val : sens,
         potatoMode: key === 'furai_pref_potato' ? val : potato,
-      }).catch((e) => console.warn('Neon save pref error:', e));
+      }).catch((e) => console.warn('Preferences save error:', e));
     }
   };
 

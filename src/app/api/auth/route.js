@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../server/db';
-import { createSession, currentUser, deleteSession, hashPassword, publicUser, sameOrigin, verifyPassword } from '../../../server/auth';
+import { authenticatedClient, createSupabaseServerClient, loadPublicUser, sameOrigin } from '../../../server/supabase';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const user = await currentUser();
-    return NextResponse.json({ user: user ? publicUser(user) : null });
+    const { supabase, user } = await authenticatedClient();
+    return NextResponse.json({ user: user ? await loadPublicUser(supabase, user) : null }, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     console.error('Session lookup failed', error);
     return NextResponse.json({ error: 'Session unavailable' }, { status: 503 });
@@ -26,25 +28,29 @@ export async function POST(request) {
   if (!['register', 'login'].includes(body.mode)) return NextResponse.json({ error: 'Invalid mode' }, { status: 400 });
 
   try {
-    let user;
+    const supabase = await createSupabaseServerClient();
     if (body.mode === 'register') {
       const name = String(body.name || '').trim().slice(0, 100);
       if (!name) return NextResponse.json({ error: 'Name is required' }, { status: 400 });
-      const passwordHash = await hashPassword(password);
-      const rows = await sql()`INSERT INTO furai_users (email, name, major, archetype, archetype_jp, password_hash)
-        VALUES (${email}, ${name}, ${String(body.major || '').slice(0, 100)}, ${String(body.archetypeId || 'coder').slice(0, 30)}, ${String(body.archetypeJp || '自習').slice(0, 30)}, ${passwordHash})
-        ON CONFLICT (email) DO NOTHING RETURNING *`;
-      user = rows[0];
-      if (!user) return NextResponse.json({ error: 'An account already exists for this email.' }, { status: 409 });
-    } else {
-      const rows = await sql()`SELECT * FROM furai_users WHERE email = ${email} LIMIT 1`;
-      user = rows[0];
-      if (!user || !(await verifyPassword(password, user.password_hash))) {
-        return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
-      }
+      const { data, error } = await supabase.auth.signUp({
+        email, password,
+        options: {
+          emailRedirectTo: `${new URL(request.url).origin}/auth/callback`,
+          data: {
+            name,
+            major: String(body.major || '').trim().slice(0, 100),
+            archetype: String(body.archetypeId || 'coder').slice(0, 30),
+            archetype_jp: String(body.archetypeJp || '自習').slice(0, 30),
+          },
+        },
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      if (!data.session) return NextResponse.json({ pendingVerification: true });
+      return NextResponse.json({ user: await loadPublicUser(supabase, data.user) });
     }
-    await createSession(user.id);
-    return NextResponse.json({ user: publicUser(user) });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return NextResponse.json({ error: error.message }, { status: 401 });
+    return NextResponse.json({ user: await loadPublicUser(supabase, data.user) });
   } catch (error) {
     console.error('Authentication failed', error);
     return NextResponse.json({ error: 'Authentication unavailable' }, { status: 503 });
@@ -54,7 +60,9 @@ export async function POST(request) {
 export async function DELETE(request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin' }, { status: 403 });
   try {
-    await deleteSession();
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Logout failed', error);

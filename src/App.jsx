@@ -7,7 +7,7 @@ import StudyPage from './components/StudyPage';
 import ProfilePage from './components/ProfilePage';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import { getSessionUser, logoutSession } from './utils/db';
+import { getSessionUser, getUserPreferencesFromDb, logoutSession } from './utils/db';
 
 /* ------------------------------------------------------------------ */
 /* Content                                                             */
@@ -252,11 +252,24 @@ export default function App() {
     setUser(nextUser);
   };
 
+  const hydratePreferences = async () => {
+    const { preferences } = await getUserPreferencesFromDb();
+    if (preferences) {
+      localStorage.setItem('furai_pref_sound', String(preferences.sound_enabled));
+      localStorage.setItem('furai_pref_sens', preferences.sensitivity);
+      localStorage.setItem('furai_pref_potato', String(preferences.potato_mode));
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    getSessionUser().then(({ user: sessionUser }) => {
+    getSessionUser().then(async ({ user: sessionUser }) => {
       if (!active) return;
       adoptUser(sessionUser);
+      if (sessionUser) {
+        try { await hydratePreferences(); } catch (error) { console.warn('Preferences load failed:', error); }
+      }
+      if (!active) return;
       if (!sessionUser && ['study', 'profile'].includes(view)) {
         setView('login');
         window.location.hash = 'login';
@@ -400,8 +413,9 @@ export default function App() {
         <AuthPage
           initialMode={view}
           onBack={() => openPage('landing')}
-          onSuccess={(u) => {
+          onSuccess={async (u) => {
             adoptUser(u);
+            try { await hydratePreferences(); } catch (error) { console.warn('Preferences load failed:', error); }
             setView('study');
             window.location.hash = 'study';
             window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -94,10 +94,15 @@ export default function AuthPage({ initialMode = 'login', onBack, onSuccess }) {
     };
 
     let authenticatedUser;
+    let pendingVerification;
     try {
-      ({ user: authenticatedUser } = await authenticate(mode, { ...userPayload, password: formData.password }));
+      ({ user: authenticatedUser, pendingVerification } = await authenticate(mode, { ...userPayload, password: formData.password }));
     } catch (error) {
       setError(error.message);
+      return;
+    }
+    if (pendingVerification) {
+      setSuccessMsg('Check your email to confirm your account, then log in.');
       return;
     }
     setSuccessMsg(

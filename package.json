@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs"
+    "start": "next start"
   },
   "dependencies": {
     "@mediapipe/camera_utils": "^0.3.1675466862",
     "@mediapipe/pose": "^0.5.1675469404",
-    "@neondatabase/serverless": "^1.2.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
     "lucide-react": "^1.16.0",
     "next": "^16.5.3",
     "react": "^19.0.0",

@@ -1,19 +1,20 @@
 # Furai
 
-Furai is a Next.js study companion. The camera and MediaPipe posture inference run in the browser; account, preferences, calibration summaries, and study session summaries use server routes backed by Neon Postgres.
+Furai is a Next.js study companion. Camera frames and MediaPipe posture inference stay in the browser. Supabase Auth manages accounts; server routes save profiles, preferences, calibration summaries, and study sessions to Supabase Postgres with row-level security (RLS).
 
 ## Local setup
 
 1. Use Node.js 20.9 or newer. Run `npm ci`.
-2. Rotate the old Neon credential that was previously committed in `.env` and `src/utils/db.js`. Do not reuse it. Review database activity before using the database for production.
-3. Copy `.env.example` to `.env.local` and set a **new** server-only `DATABASE_URL`.
-4. Run `npm run db:migrate`, then `npm run dev`.
+2. Create a Supabase project. Run [20261218_initial.sql](supabase/migrations/20261218_initial.sql) in its SQL Editor. This creates the tables, RLS policies, profile trigger, stats view, and reset function.
+3. Copy `.env.example` to `.env.local`. Fill in the project URL and **publishable** key from Supabase Project Settings. Never use a secret or `service_role` key in this app. `.env.local` is ignored by Git.
+4. In Supabase Authentication URL Configuration, set the Site URL to `http://localhost:3000` for local development. Add the deployed origin as a redirect URL later. In Authentication > Emails > Confirm signup, change the confirmation link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`.
+5. Run `npm run dev`. Register, confirm the email, log in, then try a study session and profile.
 
-The new `furai_*` tables are separate from the old browser-authored tables. Old accounts cannot be treated as authenticated because the previous login never checked passwords. Existing data needs an explicit, verified migration before being linked to new accounts.
+The old Neon credential was previously committed to GitHub. Rotate or revoke it even though Furai no longer uses Neon. The old browser-authored account data cannot be treated as authenticated because that login never checked passwords; migrating it requires proof of ownership.
 
 ## Current boundaries
 
-- Browser code only calls `/api/*`; database credentials belong in server environment variables.
-- Authentication uses a server-side password hash and an opaque, HttpOnly session cookie. Email verification, password recovery, login rate limiting, and session/device management are still required before a public launch.
+- Browser code only calls `/api/*`. The Supabase publishable key is public by design; RLS limits data access by the authenticated user.
+- Supabase Auth handles passwords, email confirmation, and sessions. Password recovery and full end-to-end verification are still required before a public launch.
 - The landing page advertises features that are not yet fully implemented. Review product claims and privacy copy before launch.
 - Run `npm run build` before deployment. Webcam access requires HTTPS outside localhost.

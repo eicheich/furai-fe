@@ -85,7 +85,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
   /* Posture & Camera State */
   const [cameraActive, setCameraActive] = useState(false);
   const [postureState, setPostureState] = useState('aligned'); // 'aligned' | 'slouching' | 'out_of_frame'
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('furai_pref_sound') !== 'false');
 
   /* Telemetry & Stats */
   const [uprightSeconds, setUprightSeconds] = useState(0);
@@ -204,7 +204,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
   const handleSprintComplete = (status = 'completed') => {
     if (soundEnabled) playTone('success');
 
-    // Simpan rekapan sesi pomodoro ke Neon DB
+    // Simpan rekapan sesi pomodoro ke Supabase
     if (user?.id) {
       saveStudySessionToDb({
         userId: user.id,
@@ -219,7 +219,7 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
         slouchSeconds: Math.max(0, totalDetectedSeconds - uprightSeconds),
         uprightScore: postureScore,
         slouchAlertCount,
-      }).catch((e) => console.warn('Neon save session error:', e));
+      }).catch((e) => console.warn('Session save error:', e));
     }
 
     if (pomodoroMode === 'focus') {
@@ -277,14 +277,14 @@ export default function StudyPage({ user, onBackToHome, onOpenProfile }) {
             localStorage.setItem('furai_baseline_calibrated', 'true');
             if (soundEnabled) playTone('success');
 
-            // Simpan baseline kalibrasi ke Neon DB
+            // Simpan baseline kalibrasi ke Supabase
             if (user?.id && res.baseline) {
               saveCalibrationToDb({
                 userId: user.id,
                 ratio: res.baseline.jarak_kepala_bahu,
                 widthRel: res.baseline.lebar_bahu_rel,
                 tilt: res.baseline.miring_bahu || 0,
-              }).catch((e) => console.warn('Neon save calibration error:', e));
+              }).catch((e) => console.warn('Calibration save error:', e));
             }
 
             // Tutup modal otomatis setelah 1.5 detik

@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
-import { currentUser, sameOrigin } from '../../../server/auth';
-import { sql } from '../../../server/db';
+import { authenticatedClient, sameOrigin } from '../../../server/supabase';
 
 export const runtime = 'nodejs';
 
 export async function POST(request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin' }, { status: 403 });
   try {
-    const user = await currentUser();
+    const { supabase, user } = await authenticatedClient();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const body = await request.json();
     const mode = body.mode === 'break' ? 'break' : 'focus';
@@ -24,10 +23,14 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Invalid session data' }, { status: 400 });
     }
     const score = upright + slouch > 0 ? Math.round(100 * upright / (upright + slouch)) : null;
-    const rows = await sql()`INSERT INTO furai_study_sessions
-      (user_id, mode, status, sprint_number, planned_duration_sec, actual_duration_sec, upright_seconds, slouch_seconds, upright_score, slouch_alert_count)
-      VALUES (${user.id}, ${mode}, ${status}, ${sprint}, ${planned}, ${actual}, ${upright}, ${slouch}, ${score}, ${alerts}) RETURNING id`;
-    return NextResponse.json({ id: rows[0].id });
+    const { data, error } = await supabase.from('furai_study_sessions').insert({
+      user_id: user.id, mode, status, sprint_number: sprint,
+      planned_duration_sec: planned, actual_duration_sec: actual,
+      upright_seconds: upright, slouch_seconds: slouch,
+      upright_score: score, slouch_alert_count: alerts,
+    }).select('id').single();
+    if (error) throw error;
+    return NextResponse.json({ id: data.id });
   } catch (error) {
     console.error('Session save failed', error);
     return NextResponse.json({ error: 'Session unavailable' }, { status: 503 });

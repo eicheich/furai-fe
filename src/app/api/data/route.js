@@ -1,19 +1,15 @@
 import { NextResponse } from 'next/server';
-import { currentUser, sameOrigin } from '../../../server/auth';
-import { sql } from '../../../server/db';
+import { authenticatedClient, sameOrigin } from '../../../server/supabase';
 
 export const runtime = 'nodejs';
 
 export async function DELETE(request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin' }, { status: 403 });
   try {
-    const user = await currentUser();
+    const { supabase, user } = await authenticatedClient();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    await sql().transaction([
-      sql()`DELETE FROM furai_study_sessions WHERE user_id = ${user.id}`,
-      sql()`DELETE FROM furai_calibrations WHERE user_id = ${user.id}`,
-      sql()`DELETE FROM furai_preferences WHERE user_id = ${user.id}`,
-    ]);
+    const { error } = await supabase.rpc('furai_reset_data');
+    if (error) throw error;
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Data reset failed', error);
