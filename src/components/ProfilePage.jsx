@@ -4,8 +4,52 @@ import { useTranslation } from 'react-i18next';
 import { changeLanguage } from '../i18n';
 import { getUserSummaryStatsFromDb, resetUserData, saveUserPreferencesToDb, syncUserToDb } from '../utils/db';
 
+import { readTimerSettings } from '../utils/timerSettings';
 import { Awards, History } from './Journal';
 const read = (key, fallback) => localStorage.getItem(key) ?? fallback;
+
+function TimerSettings({ live }) {
+  const { t } = useTranslation();
+  const [values, setValues] = useState(readTimerSettings);
+  const [notice, setNotice] = useState('');
+  function save(event) {
+    event.preventDefault();
+    try {
+      localStorage.setItem('furai_plan', JSON.stringify(values));
+      setNotice('profile.saved');
+    } catch {
+      setNotice('journal.failed');
+    }
+  }
+  return (
+    <form className="timer-settings profile-form" onSubmit={save}>
+      <h3>{t('profile.timer')}</h3>
+      {['focus', 'rest', 'goal'].map((key) => (
+        <label key={key}>
+          {t('journal.' + key)}
+          <input
+            type="number"
+            min={key === 'goal' ? 0.1 : 1}
+            max={key === 'goal' ? 24 : 240}
+            required={key !== 'goal'}
+            step={key === 'goal' ? 'any' : 1}
+            placeholder={key === 'goal' ? t('profile.optional') : undefined}
+            value={values[key]}
+            onChange={(event) => {
+              setValues({ ...values, [key]: event.target.value });
+              setNotice('');
+            }}
+          />
+        </label>
+      ))}
+      {live && <small>{t('profile.nextSession')}</small>}
+      <div>
+        <button className="workspace-start">{t('profile.saveTimer')}</button>{' '}
+        <span role="status">{notice && t(notice)}</span>
+      </div>
+    </form>
+  );
+}
 
 export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBackToStudy }) {
   const { t, i18n } = useTranslation();
@@ -192,6 +236,7 @@ export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBack
               </form>
             ) : (
               <div className="profile-settings">
+                <TimerSettings live={live} />
                 <label>
                   {t('profile.language')}
                   <select value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}>

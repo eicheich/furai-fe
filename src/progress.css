@@ -227,9 +227,7 @@
   .workspace-heading .simple-eyebrow {
     display: none;
   }
-  .plan {
-    gap: 6px;
-  }
+
   .plan input {
     padding: 8px;
     margin-top: 2px;

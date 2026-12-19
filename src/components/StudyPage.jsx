@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, ShieldCheck, Volume2, VolumeX, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { readTimerSettings } from '../utils/timerSettings';
 import { Reflection } from './Journal';
 import {
   CalibratedPostureDetector,
@@ -43,13 +44,8 @@ function storedBaseline() {
 
 export default function StudyPage({ user, visible, onLive }) {
   const { t } = useTranslation();
-  const [plan, setPlan] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('furai_plan'));
-      if (saved?.focus && saved?.rest) return saved;
-    } catch {}
-    return { topic: '', focus: 25, rest: 5, goal: '' };
-  });
+  const [plan, setPlan] = useState(() => ({ ...readTimerSettings(), topic: '' }));
+  const topicInput = useRef(null);
   const checkpointKey = 'furai_interrupted_' + user.id;
   const [resume, setResume] = useState(() => {
     try {
@@ -71,9 +67,6 @@ export default function StudyPage({ user, visible, onLive }) {
   const topicRef = useRef('');
   const generation = useRef(0);
   const lastResult = useRef(0);
-  const valid =
-    (!plan.goal || (+plan.goal > 0 && +plan.goal <= 24)) &&
-    [plan.focus, plan.rest].every((v) => Number.isInteger(+v) && v >= 1 && v <= 240);
   const planned = () => createStudyFlow(Date.now(), plan.focus * 60000, plan.rest * 60000);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -105,6 +98,12 @@ export default function StudyPage({ user, visible, onLive }) {
     setSound(soundRef.current);
     detectorRef.current?.setSensitivity(localStorage.getItem('furai_pref_sens') || 'medium');
   }, [visible]);
+  useEffect(() => {
+    if (visible && cameraState !== 'on' && cameraState !== 'loading') {
+      const settings = readTimerSettings();
+      setPlan((previous) => ({ ...settings, topic: previous.topic }));
+    }
+  }, [visible, cameraState]);
   const saveFocus = (snapshot, reason) => {
     if (!user?.id || snapshot.focusElapsedMs < 1000) return;
     const actual = Math.min(snapshot.focusMs / 1000, Math.floor(snapshot.focusElapsedMs / 1000));
@@ -224,7 +223,6 @@ export default function StudyPage({ user, visible, onLive }) {
 
   const startCamera = async (recovery = null) => {
     if (cameraRef.current || cameraState === 'loading') return;
-    if (!valid && !recovery) return;
     const token = ++generation.current;
     const selected = recovery?.plan ?? plan;
     setReview(null);
@@ -308,7 +306,6 @@ export default function StudyPage({ user, visible, onLive }) {
       });
       poseRef.current = pose;
       setPlan(selected);
-      localStorage.setItem('furai_plan', JSON.stringify({ ...selected, topic: '' }));
       flowRef.current = recovery ? { ...recovery.flow, lastTick: Date.now() } : planned();
       statsRef.current = recovery?.stats ?? { uprightMs: 0, detectedMs: 0, alerts: 0 };
       setStats(statsRef.current);
@@ -407,12 +404,8 @@ export default function StudyPage({ user, visible, onLive }) {
           visible={visible}
           revision={revision}
           onRepeat={(row) => {
-            setPlan({
-              ...plan,
-              topic: row.topic,
-              focus: Math.max(1, Math.round(row.planned_duration_sec / 60)),
-            });
-            document.querySelector('.plan input')?.focus();
+            setPlan((previous) => ({ ...previous, topic: row.topic }));
+            topicInput.current?.focus();
           }}
         />
         {resume && (
@@ -432,24 +425,17 @@ export default function StudyPage({ user, visible, onLive }) {
           </div>
         )}
         {!resume && cameraState !== 'on' && (
-          <fieldset className="plan" disabled={cameraState === 'loading'}>
-            {['topic', 'focus', 'rest', 'goal'].map((k, i) => (
-              <label key={k}>
-                {t('journal.' + k)}
-                <input
-                  value={plan[k] ?? ''}
-                  type={i ? 'number' : 'text'}
-                  min={i === 3 ? 0.1 : 1}
-                  max={i === 3 ? 24 : 240}
-                  step={i === 3 ? 'any' : 1}
-                  maxLength={120}
-                  placeholder={i ? '' : t('journal.example')}
-                  onChange={(e) => setPlan({ ...plan, [k]: e.target.value })}
-                />
-              </label>
-            ))}
-            {!valid && <p role="alert">{t('journal.range')}</p>}
-          </fieldset>
+          <label className="plan">
+            {t('journal.topic')}
+            <input
+              ref={topicInput}
+              value={plan.topic}
+              disabled={cameraState === 'loading'}
+              maxLength={120}
+              placeholder={t('journal.example')}
+              onChange={(event) => setPlan({ ...plan, topic: event.target.value })}
+            />
+          </label>
         )}
         {pending && (
           <div className="restore" role="alert">
@@ -483,7 +469,7 @@ export default function StudyPage({ user, visible, onLive }) {
                   <button
                     className="workspace-start"
                     onClick={() => startCamera(resume)}
-                    disabled={(!valid && !resume) || cameraState === 'loading'}
+                    disabled={cameraState === 'loading'}
                   >
                     <Camera size={18} /> {t(resume ? 'daily.resume' : 'study.startCamera')}
                   </button>
@@ -556,9 +542,7 @@ export default function StudyPage({ user, visible, onLive }) {
               <span>{t(`study.${phase}`)}</span>
               <strong>
                 {formatClock(
-                  cameraState !== 'on'
-                    ? (resume?.flow.remainingMs ?? (valid ? plan.focus * 60000 : 0))
-                    : flow.remainingMs,
+                  cameraState !== 'on' ? (resume?.flow.remainingMs ?? plan.focus * 60000) : flow.remainingMs,
                 )}
               </strong>
               <p aria-live="polite">{status}</p>

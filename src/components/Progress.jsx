@@ -149,7 +149,6 @@ export function Progress({ goal, elapsed, revision, active, visible, onRepeat })
                 {t('daily.repeat')} <ArrowUpRight size={17} />
               </span>
               <b>{topic.topic}</b>
-              <small>{duration(topic.planned_duration_sec)}</small>
             </button>
           )}
         </>

@@ -32,13 +32,22 @@
   overflow-wrap: anywhere;
 }
 .plan {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 130px 130px 190px;
-  gap: 15px;
-  border: none;
+  display: block;
   margin-bottom: 20px;
 }
-.plan label,
+.timer-settings {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 20px;
+}
+.timer-settings > :not(label),
+.timer-settings label:last-of-type {
+  grid-column: 1/-1;
+}
+.timer-settings span {
+  color: #196746;
+}
+.plan,
 .notes label {
   font-size: 14px;
   font-weight: 700;
@@ -59,10 +68,7 @@
   color: #202339;
   resize: vertical;
 }
-.plan p {
-  grid-column: 1/-1;
-  color: #942918;
-}
+
 .journal {
   background: white;
   border: 1px solid #deddd7;
@@ -174,14 +180,6 @@
   margin-bottom: 16px;
 }
 @media (max-width: 850px) {
-  .plan {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-  .plan label:first-child,
-  .plan label:last-of-type {
-    grid-column: 1/-1;
-  }
   .workspace-camera__stage {
     aspect-ratio: 4/3;
   }
