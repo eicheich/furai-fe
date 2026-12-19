@@ -5,10 +5,11 @@ import { changeLanguage } from '../i18n';
 import { getUserSummaryStatsFromDb, resetUserData, saveUserPreferencesToDb, syncUserToDb } from '../utils/db';
 
 import { readTimerSettings } from '../utils/timerSettings';
+import { Progress } from './Progress';
 import { Awards, History } from './Journal';
 const read = (key, fallback) => localStorage.getItem(key) ?? fallback;
 
-function TimerSettings({ live }) {
+function TimerSettings({ live, onGoal }) {
   const { t } = useTranslation();
   const [values, setValues] = useState(readTimerSettings);
   const [notice, setNotice] = useState('');
@@ -16,6 +17,7 @@ function TimerSettings({ live }) {
     event.preventDefault();
     try {
       localStorage.setItem('furai_plan', JSON.stringify(values));
+      onGoal(values.goal);
       setNotice('profile.saved');
     } catch {
       setNotice('journal.failed');
@@ -51,8 +53,9 @@ function TimerSettings({ live }) {
   );
 }
 
-export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBackToStudy }) {
+export default function ProfilePage({ live, user, onUpdateUser, onLogout, sessionInfo, onRepeat }) {
   const { t, i18n } = useTranslation();
+  const [goal, setGoal] = useState(() => readTimerSettings().goal);
   const [form, setForm] = useState({ name: user?.name || '', major: user?.major || '' });
   const [stats, setStats] = useState({ streak_days: 0, avg_score: 0, total_sprints: 0 });
   const [panel, setPanel] = useState(null);
@@ -165,6 +168,11 @@ export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBack
             </button>
           </div>
         </div>
+        <Progress
+          goal={goal}
+          elapsed={sessionInfo.elapsed}
+          onRepeat={live || sessionInfo.busy ? null : onRepeat}
+        />
         <div className="profile-stats">
           <div>
             <span>{t('profile.days')}</span>
@@ -236,7 +244,7 @@ export default function ProfilePage({ live, user, onUpdateUser, onLogout, onBack
               </form>
             ) : (
               <div className="profile-settings">
-                <TimerSettings live={live} />
+                <TimerSettings live={live} onGoal={setGoal} />
                 <label>
                   {t('profile.language')}
                   <select value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}>

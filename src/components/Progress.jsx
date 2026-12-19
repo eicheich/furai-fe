@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowUpRight, CheckCircle2, RotateCcw } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { recentFocus, saveStudySessionToDb } from '../utils/db';
 import { dayKey, weekSummary } from '../utils/progress';
 
 export function useSessionSync(userId, setReview) {
   const [pending, setPending] = useState(false);
   const [missing, setMissing] = useState(false);
-  const [revision, refresh] = useState(0);
   const prefix = 'furai_outbox_' + userId + '_';
   const buffer = useRef(new Map());
   const sending = useRef(new Set());
@@ -26,7 +25,6 @@ export function useSessionSync(userId, setReview) {
         buffer.current.delete(key);
         setMissing(Boolean(result.missingJournal));
         setReview({ ...result, topic: row.topic, seconds: row.actualDurationSec });
-        refresh((n) => n + 1);
         window.dispatchEvent(new Event('focus-saved'));
       } catch {
         /* Retry on reconnect or by explicit request. */
@@ -50,10 +48,10 @@ export function useSessionSync(userId, setReview) {
     } catch {}
     flush();
   }
-  return { queue, pending, missing, flush, revision };
+  return { queue, pending, missing, flush };
 }
 
-export function Progress({ goal, elapsed, revision, active, visible, onRepeat }) {
+export function Progress({ goal, elapsed, onRepeat }) {
   const { t, i18n } = useTranslation();
   const [expanded, toggle] = useState(false);
   const [rows, setRows] = useState(null);
@@ -63,14 +61,15 @@ export function Progress({ goal, elapsed, revision, active, visible, onRepeat })
   useEffect(() => {
     const tick = setInterval(() => setToday(dayKey(new Date())), 30000);
     const update = () => retry((n) => n + 1);
+    window.addEventListener('focus-saved', update);
     window.addEventListener('journal-saved', update);
     return () => {
       clearInterval(tick);
+      window.removeEventListener('focus-saved', update);
       window.removeEventListener('journal-saved', update);
     };
   }, []);
   useEffect(() => {
-    if (!visible) return;
     let live = true;
     recentFocus(weekSummary([])[0].date)
       .then((data) => {
@@ -85,7 +84,7 @@ export function Progress({ goal, elapsed, revision, active, visible, onRepeat })
     return () => {
       live = false;
     };
-  }, [today, revision, reload, visible]);
+  }, [today, reload]);
   if (error)
     return (
       <button className="workspace-secondary" onClick={() => retry((n) => n + 1)}>
@@ -124,34 +123,31 @@ export function Progress({ goal, elapsed, revision, active, visible, onRepeat })
           <span>{t('daily.rounds', { count: last.count })}</span>
         )}
       </div>
-      {!active && (
-        <>
-          <button className="toggle-week" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
-            {t('daily.week')} · {duration(total)} {expanded ? '−' : '+'}
-          </button>
-          <div className="week">
-            <div>
-              {t('daily.week')} <strong>{duration(total)}</strong>
+
+      <button className="toggle-week" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+        {t('daily.week')} · {duration(total)} {expanded ? '−' : '+'}
+      </button>
+      <div className="week">
+        <div>
+          {t('daily.week')} <strong>{duration(total)}</strong>
+        </div>
+        <div className="bars">
+          {days.map((d) => (
+            <div key={d.date.getTime()} title={duration(d.seconds)}>
+              <small>{Math.floor(d.seconds / 60)}</small>
+              <i style={{ height: Math.max(3, (32 * d.seconds) / max) }} />
+              <span>{d.date.toLocaleDateString(i18n.language, { weekday: 'short' })}</span>
             </div>
-            <div className="bars">
-              {days.map((d) => (
-                <div key={d.date.getTime()} title={duration(d.seconds)}>
-                  <small>{Math.floor(d.seconds / 60)}</small>
-                  <i style={{ height: Math.max(3, (32 * d.seconds) / max) }} />
-                  <span>{d.date.toLocaleDateString(i18n.language, { weekday: 'short' })}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          {topic && (
-            <button className="repeat" onClick={() => onRepeat(topic)}>
-              <span>
-                {t('daily.repeat')} <ArrowUpRight size={17} />
-              </span>
-              <b>{topic.topic}</b>
-            </button>
-          )}
-        </>
+          ))}
+        </div>
+      </div>
+      {topic && onRepeat && (
+        <button className="repeat" onClick={() => onRepeat(topic.topic)}>
+          <span>
+            {t('daily.repeat')} <ArrowUpRight size={17} />
+          </span>
+          <b>{topic.topic}</b>
+        </button>
       )}
     </section>
   );

@@ -1,3 +1,6 @@
+.profile-card + .daily {
+  margin-top: 18px;
+}
 .daily,
 .restore {
   display: flex;

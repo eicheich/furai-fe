@@ -133,6 +133,8 @@ function LandingPage({ user, onStart }) {
 }
 
 export default function App() {
+  const [sessionInfo, setSessionInfo] = useState({ elapsed: 0, busy: false });
+  const [repeatTopic, setRepeatTopic] = useState('');
   const [live, setLive] = useState(false);
   const [view, setView] = useState(viewFromHash);
   const [user, setUser] = useState(null);
@@ -248,16 +250,28 @@ export default function App() {
       )}
       {user && (
         <div hidden={view !== 'study'}>
-          <StudyPage onLive={setLive} key={user.id} user={user} visible={view === 'study'} />
+          <StudyPage
+            onSessionInfo={setSessionInfo}
+            repeatTopic={repeatTopic}
+            onRepeatHandled={setRepeatTopic}
+            onLive={setLive}
+            key={user.id}
+            user={user}
+            visible={view === 'study'}
+          />
         </div>
       )}
       {view === 'profile' && user && (
         <ProfilePage
           live={live}
+          sessionInfo={sessionInfo}
           user={user}
           onUpdateUser={setUser}
           onLogout={logout}
-          onBackToStudy={() => navigate('study')}
+          onRepeat={(topic) => {
+            setRepeatTopic(topic);
+            navigate('study');
+          }}
           onBackToHome={() => navigate('landing')}
         />
       )}

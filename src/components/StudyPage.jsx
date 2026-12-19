@@ -9,7 +9,7 @@ import {
   extractPostureFeatures,
 } from '../utils/postureEngine';
 import { advanceStudyFlow, createStudyFlow, formatClock } from '../utils/studyFlow';
-import { Progress, useSessionSync } from './Progress';
+import { useSessionSync } from './Progress';
 import { restoreFocus } from '../utils/progress';
 import { saveCalibrationToDb } from '../utils/db';
 
@@ -42,7 +42,7 @@ function storedBaseline() {
   }
 }
 
-export default function StudyPage({ user, visible, onLive }) {
+export default function StudyPage({ user, visible, onLive, onSessionInfo, repeatTopic, onRepeatHandled }) {
   const { t } = useTranslation();
   const [plan, setPlan] = useState(() => ({ ...readTimerSettings(), topic: '' }));
   const topicInput = useRef(null);
@@ -63,7 +63,7 @@ export default function StudyPage({ user, visible, onLive }) {
     window.addEventListener('journal-saved', clear);
     return () => window.removeEventListener('journal-saved', clear);
   }, []);
-  const { queue, pending, missing, flush, revision } = useSessionSync(user.id, setReview);
+  const { queue, pending, missing, flush } = useSessionSync(user.id, setReview);
   const topicRef = useRef('');
   const generation = useRef(0);
   const lastResult = useRef(0);
@@ -104,6 +104,19 @@ export default function StudyPage({ user, visible, onLive }) {
       setPlan((previous) => ({ ...settings, topic: previous.topic }));
     }
   }, [visible, cameraState]);
+  const elapsed = flow.breakReason === 'completed' ? 0 : Math.floor(flow.focusElapsedMs / 1000);
+  const busy = !!resume || cameraState === 'on' || cameraState === 'loading';
+  useEffect(() => {
+    if (!visible) onSessionInfo({ elapsed, busy });
+  }, [visible, elapsed, busy, onSessionInfo]);
+  useEffect(() => {
+    if (!visible || !repeatTopic) return;
+    if (!busy) {
+      setPlan((previous) => ({ ...previous, topic: repeatTopic }));
+      topicInput.current?.focus();
+    }
+    onRepeatHandled('');
+  }, [visible, repeatTopic, busy, onRepeatHandled]);
   const saveFocus = (snapshot, reason) => {
     if (!user?.id || snapshot.focusElapsedMs < 1000) return;
     const actual = Math.min(snapshot.focusMs / 1000, Math.floor(snapshot.focusElapsedMs / 1000));
@@ -397,17 +410,6 @@ export default function StudyPage({ user, visible, onLive }) {
             <h1>{(cameraState === 'on' && plan.topic.trim()) || t('journal.heading')}</h1>
           </div>
         </div>
-        <Progress
-          goal={resume?.plan.goal ?? plan.goal}
-          elapsed={flow.breakReason === 'completed' ? 0 : flow.focusElapsedMs / 1000}
-          active={cameraState === 'on' || !!resume}
-          visible={visible}
-          revision={revision}
-          onRepeat={(row) => {
-            setPlan((previous) => ({ ...previous, topic: row.topic }));
-            topicInput.current?.focus();
-          }}
-        />
         {resume && (
           <div className="restore">
             <b>
