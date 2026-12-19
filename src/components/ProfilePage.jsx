@@ -9,53 +9,9 @@ import { Progress } from './Progress';
 import { Awards, History } from './Journal';
 const read = (key, fallback) => localStorage.getItem(key) ?? fallback;
 
-function TimerSettings({ live, onGoal }) {
-  const { t } = useTranslation();
-  const [values, setValues] = useState(readTimerSettings);
-  const [notice, setNotice] = useState('');
-  function save(event) {
-    event.preventDefault();
-    try {
-      localStorage.setItem('furai_plan', JSON.stringify(values));
-      onGoal(values.goal);
-      setNotice('profile.saved');
-    } catch {
-      setNotice('journal.failed');
-    }
-  }
-  return (
-    <form className="timer-settings profile-form" onSubmit={save}>
-      <h3>{t('profile.timer')}</h3>
-      {['focus', 'rest', 'goal'].map((key) => (
-        <label key={key}>
-          {t('journal.' + key)}
-          <input
-            type="number"
-            min={key === 'goal' ? 0.1 : 1}
-            max={key === 'goal' ? 24 : 240}
-            required={key !== 'goal'}
-            step={key === 'goal' ? 'any' : 1}
-            placeholder={key === 'goal' ? t('profile.optional') : undefined}
-            value={values[key]}
-            onChange={(event) => {
-              setValues({ ...values, [key]: event.target.value });
-              setNotice('');
-            }}
-          />
-        </label>
-      ))}
-      {live && <small>{t('profile.nextSession')}</small>}
-      <div>
-        <button className="workspace-start">{t('profile.saveTimer')}</button>{' '}
-        <span role="status">{notice && t(notice)}</span>
-      </div>
-    </form>
-  );
-}
-
 export default function ProfilePage({ live, user, onUpdateUser, onLogout, sessionInfo, onRepeat }) {
   const { t, i18n } = useTranslation();
-  const [goal, setGoal] = useState(() => readTimerSettings().goal);
+  const [goal] = useState(() => readTimerSettings().goal);
   const [form, setForm] = useState({ name: user?.name || '', major: user?.major || '' });
   const [stats, setStats] = useState({ streak_days: 0, avg_score: 0, total_sprints: 0 });
   const [panel, setPanel] = useState(null);
@@ -244,7 +200,6 @@ export default function ProfilePage({ live, user, onUpdateUser, onLogout, sessio
               </form>
             ) : (
               <div className="profile-settings">
-                <TimerSettings live={live} onGoal={setGoal} />
                 <label>
                   {t('profile.language')}
                   <select value={i18n.language} onChange={(event) => changeLanguage(event.target.value)}>

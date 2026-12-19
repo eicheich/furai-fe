@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, ShieldCheck, Volume2, VolumeX, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import TimerSettings from './TimerSettings';
 import { readTimerSettings } from '../utils/timerSettings';
 import { Reflection } from './Journal';
 import {
@@ -537,8 +538,15 @@ export default function StudyPage({ user, visible, onLive, onSessionInfo, repeat
           </section>
           <section className="workspace-timer" aria-label={t('study.auto')}>
             <div className="workspace-timer__top">
-              <span className="simple-eyebrow">{t('study.auto').toUpperCase()}</span>
               <span>{t('study.session', { count: flow.sprint })}</span>
+              {visible && (
+                <TimerSettings
+                  busy={busy}
+                  onSave={(values) => {
+                    if (!busy) setPlan((previous) => ({ ...previous, ...values }));
+                  }}
+                />
+              )}
             </div>
             <div className="workspace-timer__clock">
               <span>{t(`study.${phase}`)}</span>

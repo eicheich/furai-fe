@@ -37,15 +37,13 @@
 }
 .timer-settings {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-bottom: 1px solid #ddd;
-  padding-bottom: 20px;
 }
 .timer-settings > :not(label),
 .timer-settings label:last-of-type {
   grid-column: 1/-1;
 }
 .timer-settings span {
-  color: #196746;
+  color: #942918;
 }
 .plan,
 .notes label {
@@ -229,4 +227,44 @@
   flex: 1;
   min-width: 100px;
   accent-color: #303ca3;
+}
+
+.timer-dialog {
+  margin: auto;
+  border: 0;
+  color: #1b1d22;
+  width: min(430px, calc(100% - 32px));
+}
+.timer-dialog::backdrop {
+  background: rgb(15 22 52 / 48%);
+}
+.timer-dialog .profile-dialog__head h2 {
+  font-size: 22px;
+}
+.timer-dialog .profile-dialog__head button,
+.timer-trigger {
+  display: grid;
+  place-items: center;
+  color: #303ca3;
+  border-radius: 10px;
+}
+.timer-trigger {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  width: 44px;
+  height: 44px;
+}
+.timer-trigger:hover,
+.timer-dialog .profile-dialog__head button:hover {
+  background: #eef0ff;
+}
+.timer-settings label {
+  min-width: 0;
+}
+.timer-settings .workspace-start {
+  width: 100%;
+}
+.timer-settings small {
+  color: #48505a;
 }
